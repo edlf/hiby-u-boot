@@ -27,6 +27,22 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#ifdef __UBOOT__
+/*
+ * Some arches' headers (MIPS asm/bitops.h) bring in the kernel's
+ * le16_to_cpu() and friends as macros; exfat has functions of the same
+ * names for its own le16_t types. Take the kernel's in first, then drop
+ * the names.
+ */
+#include <asm/byteorder.h>
+#undef le16_to_cpu
+#undef le32_to_cpu
+#undef le64_to_cpu
+#undef cpu_to_le16
+#undef cpu_to_le32
+#undef cpu_to_le64
+#endif
+
 typedef struct { uint16_t __u16; } le16_t;
 typedef struct { uint32_t __u32; } le32_t;
 typedef struct { uint64_t __u64; } le64_t;

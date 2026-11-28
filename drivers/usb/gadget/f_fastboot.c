@@ -192,6 +192,12 @@ static struct usb_gadget_strings *fastboot_strings[] = {
 	NULL,
 };
 
+/* The fastboot interface's name (iInterface), before the gadget binds */
+void fastboot_set_interface_name(const char *s)
+{
+	fastboot_string_defs[0].s = s ? s : fastboot_name;
+}
+
 static void rx_handler_command(struct usb_ep *ep, struct usb_request *req);
 
 static void fastboot_complete(struct usb_ep *ep, struct usb_request *req)
@@ -497,6 +503,26 @@ static void do_bootm_on_complete(struct usb_ep *ep, struct usb_request *req)
 }
 #endif
 
+/* "fetch": the data after DATA, a part per IN transfer, then OKAY */
+static void tx_handler_fetch(struct usb_ep *ep, struct usb_request *req)
+{
+	const void *data;
+	u32 n;
+
+	if (req->status) {
+		printf("fetch: transfer failed: %d\n", req->status);
+		fastboot_func->in_req->complete = fastboot_complete;
+		return;
+	}
+	n = fastboot_fetch_next(&data, EP_BUFFER_SIZE);
+	if (n) {
+		fastboot_tx_write(data, n);
+		return;
+	}
+	fastboot_func->in_req->complete = fastboot_complete;
+	fastboot_tx_write_str("OKAY");
+}
+
 static int multiresponse_cmd = -1;
 static void multiresponse_on_complete(struct usb_ep *ep, struct usb_request *req)
 {
@@ -554,8 +580,12 @@ static void rx_handler_command(struct usb_ep *ep, struct usb_request *req)
 	}
 
 	if (!strncmp("DATA", response, 4)) {
-		req->complete = rx_handler_dl_image;
-		req->length = rx_bytes_expected(ep);
+		if (cmd == FASTBOOT_COMMAND_FETCH) {
+			fastboot_func->in_req->complete = tx_handler_fetch;
+		} else {
+			req->complete = rx_handler_dl_image;
+			req->length = rx_bytes_expected(ep);
+		}
 	}
 
 	if (!strncmp("OKAY", response, 4)) {
@@ -574,6 +604,7 @@ static void rx_handler_command(struct usb_ep *ep, struct usb_request *req)
 		case FASTBOOT_COMMAND_REBOOT_BOOTLOADER:
 		case FASTBOOT_COMMAND_REBOOT_FASTBOOTD:
 		case FASTBOOT_COMMAND_REBOOT_RECOVERY:
+		case FASTBOOT_COMMAND_OEM_BOOTROM:
 			fastboot_func->in_req->complete = compl_do_reset;
 			break;
 		case FASTBOOT_COMMAND_ACMD:

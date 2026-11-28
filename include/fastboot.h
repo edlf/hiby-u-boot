@@ -56,6 +56,9 @@ enum {
 	FASTBOOT_COMMAND_FLASHING_LOCK,
 	FASTBOOT_COMMAND_FLASHING_UNLOCK,
 	FASTBOOT_COMMAND_FLASHING_GET_UNLOCK_ABILITY,
+	FASTBOOT_COMMAND_FETCH,
+	FASTBOOT_COMMAND_OEM_PARTITIONS,
+	FASTBOOT_COMMAND_OEM_BOOTROM,
 	FASTBOOT_COMMAND_COUNT
 };
 
@@ -77,6 +80,7 @@ enum fastboot_reboot_reason {
 	FASTBOOT_REBOOT_REASON_BOOTLOADER,
 	FASTBOOT_REBOOT_REASON_FASTBOOTD,
 	FASTBOOT_REBOOT_REASON_RECOVERY,
+	FASTBOOT_REBOOT_REASON_BOOTROM,	/* the SoC's mask ROM ("oem bootrom") */
 	FASTBOOT_REBOOT_REASONS_COUNT
 };
 
@@ -217,6 +221,26 @@ void fastboot_data_complete(char *response);
  * @response: Pointer to fastboot response buffer
  */
 void fastboot_multiresponse(int cmd, char *response);
+
+/**
+ * fastboot_set_interface_name() - The USB fastboot interface's name
+ *
+ * The board's name for it (iInterface), set before the gadget binds;
+ * NULL restores the default ("Android Fastboot").
+ */
+void fastboot_set_interface_name(const char *s);
+
+/**
+ * fastboot_fetch_next() - The next part of the data a "fetch" sends
+ *
+ * After "fetch" answered DATA, the transport sends the data in parts of
+ * at most @max bytes, then OKAY.
+ *
+ * @data: set to the next part
+ * @max: largest part the transport takes
+ * Return: bytes in the part, 0 once all of it has been taken
+ */
+u32 fastboot_fetch_next(const void **data, u32 max);
 
 void fastboot_acmd_complete(void);
 #endif /* _FASTBOOT_H_ */

@@ -109,7 +109,7 @@ config USB_GADGET_AT91
 
 config USB_GADGET_DWC2_OTG
 	bool "DesignWare USB2.0 HS OTG controller (gadget mode)"
-	depends on ARM
+	depends on ARM || ARCH_JZ47XX
 	select USB_GADGET_DUALSPEED
 	help
 	  The Designware USB2.0 high-speed gadget controller
@@ -133,6 +133,15 @@ config USB_GADGET_DWC2_OTG_PHY
 	bool "DesignWare USB2.0 HS OTG PHY"
 	help
 	  Enable the DesignWare USB2.0 HS OTG physical device interface.
+
+config USB_GADGET_DWC2_OTG_TRACE
+	bool "Record EP0 and bus events (debugging)"
+	depends on USB_GADGET_DWC2_OTG
+	help
+	  Keep a record in RAM of the controller's bus and EP0 events while
+	  the gadget runs, without printing anything then, for a board to
+	  show afterwards (dwc2_udc_trace_dump()). For finding enumeration
+	  problems on boards without a serial console.
 
 config USB_GADGET_DWC2_OTG_PHY_BUS_WIDTH_8
 	bool "DesignWare USB2.0 HS OTG controller 8-bit PHY bus width"

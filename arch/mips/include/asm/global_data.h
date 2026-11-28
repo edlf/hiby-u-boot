@@ -8,7 +8,10 @@
 #define __ASM_GBL_DATA_H
 
 #include <linux/types.h>
+/* register names (zero, k0, ...) for assembly only: they are macros */
+#ifdef __ASSEMBLY__
 #include <asm/regdef.h>
+#endif
 #include <asm/u-boot.h>
 
 struct octeon_eeprom_mac_addr {

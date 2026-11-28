@@ -158,11 +158,34 @@ config FASTBOOT_FLASH_SPI
 	bool "FASTBOOT on SPI flash"
 	depends on DM_SPI_FLASH
 
+config FASTBOOT_FLASH_MTD
+	bool "FASTBOOT on MTD partitions"
+	depends on DM_MTD
+	help
+	  Flash and erase MTD partitions by name (SPI NAND included): the
+	  partition is erased, then the image is written over its good
+	  blocks. Raw images only.
+
 config FASTBOOT_FLASH_BLOCK
 	bool "FASTBOOT on block device"
 	depends on BLK
 
 endchoice
+
+config FASTBOOT_FETCH
+	bool "Read partitions back with fetch"
+	depends on FASTBOOT_FLASH_MTD
+	help
+	  "fastboot fetch <partition> <file>" (recent platform-tools): read
+	  a partition, or a board's read-only target, back to the host, in
+	  parts of at most the download buffer (max-fetch-size).
+
+config FASTBOOT_OEM_BOOTROM
+	bool "Enable the 'oem bootrom' command"
+	help
+	  "fastboot oem bootrom": reset into the SoC's mask ROM (its USB
+	  boot mode, for a vendor's flashing tool). The board sets the flag
+	  the ROM reads (FASTBOOT_REBOOT_REASON_BOOTROM).
 
 config FASTBOOT_FLASH_MMC_DEV
 	int "Define FASTBOOT MMC FLASH default device"

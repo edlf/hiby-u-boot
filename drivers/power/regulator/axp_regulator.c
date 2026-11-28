@@ -360,6 +360,20 @@ static const struct axp_regulator_plat axp813_regulators[] = {
 	{ }
 };
 
+/*
+ * AXP2101: the LDOs only, 0.5-3.5 V in 100 mV steps, enables in 0x90.
+ * The DC-DCs (the SoC's core and memory supplies) are left out.
+ */
+static const struct axp_regulator_plat axp2101_regulators[] = {
+	{ "aldo1", 0x90, BIT(0), 0x92, 0x1f,  500, 3500, 100, NA },
+	{ "aldo2", 0x90, BIT(1), 0x93, 0x1f,  500, 3500, 100, NA },
+	{ "aldo3", 0x90, BIT(2), 0x94, 0x1f,  500, 3500, 100, NA },
+	{ "aldo4", 0x90, BIT(3), 0x95, 0x1f,  500, 3500, 100, NA },
+	{ "bldo1", 0x90, BIT(4), 0x96, 0x1f,  500, 3500, 100, NA },
+	{ "bldo2", 0x90, BIT(5), 0x97, 0x1f,  500, 3500, 100, NA },
+	{ }
+};
+
 static const struct axp_regulator_plat *const axp_regulators[] = {
 	[AXP152_ID]	= axp152_regulators,
 	[AXP202_ID]	= axp20x_regulators,
@@ -374,6 +388,7 @@ static const struct axp_regulator_plat *const axp_regulators[] = {
 	[AXP806_ID]	= axp806_regulators,
 	[AXP809_ID]	= axp809_regulators,
 	[AXP813_ID]	= axp813_regulators,
+	[AXP2101_ID]	= axp2101_regulators,
 };
 
 static int axp_regulator_bind(struct udevice *dev)

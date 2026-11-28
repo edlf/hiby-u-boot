@@ -240,6 +240,15 @@ config INTEL_BROADWELL_GPIO
 	  driver from the common Intel ICH6 driver. It supports a total of
 	  95 GPIOs which can be configured from the device tree.
 
+config INGENIC_GPIO
+	bool "Ingenic X1600 GPIO driver"
+	depends on DM_GPIO && ARCH_JZ47XX
+	help
+	  GPIO driver for the Ingenic X1600's 32-pin ports (PA-PD, and PF).
+	  Pins can be read, driven and switched to input or output; the
+	  pull can be enabled. Pin functions are not changed: the vendor
+	  SPL and board code mux the pins.
+
 config INTEL_GPIO
 	bool "Intel generic GPIO driver"
 	depends on DM_GPIO && X86

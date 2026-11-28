@@ -4,6 +4,62 @@ menu "Ingenic JZ47xx platforms"
 config SYS_SOC
 	default "jz47xx"
 
+# X1600: 16 KiB L1 caches and a 128 KiB L2, all with 32-byte lines (the
+# SDK's x1600_base_common.h). With the L2 line size known, the generic
+# cache code also writes back and invalidates the L2 for DMA.
+config SYS_DCACHE_SIZE
+	default 16384 if SOC_X1600
+
+config SYS_DCACHE_LINE_SIZE
+	default 32 if SOC_X1600
+
+config SYS_ICACHE_SIZE
+	default 16384 if SOC_X1600
+
+config SYS_ICACHE_LINE_SIZE
+	default 32 if SOC_X1600
+
+config SYS_SCACHE_LINE_SIZE
+	default 32 if SOC_X1600
+
+# X1600 SPL (arch/mips/mach-jz47xx/x1600/spl.c): the boot ROM loads it
+# from SPI NAND offset 0 to 0x80001000 and starts it after its 2048-byte
+# header page. It must end before the burner's partition table at 0x5800.
+if SPL && SOC_X1600
+
+config SPL_TEXT_BASE
+	default 0x80001000
+
+config SPL_MAX_SIZE
+	default 0x5800
+
+config SPL_SIZE_LIMIT
+	default 0x5800
+
+config SPL_LDSCRIPT
+	default "arch/mips/mach-jz47xx/x1600/u-boot-spl.lds"
+
+config X1600_SPL_UART
+	bool "X1600 SPL: progress messages on UART2"
+	default y
+	help
+	  Set up UART2 (3 Mbaud) in the SPL, as the vendor SPL does, and
+	  print the version, the SoC and DDR chip and errors on it. Nothing
+	  waits for input; without a UART connected the output is lost.
+
+config X1600_SPL_DDR_ID
+	hex "X1600 SPL: DDR ID in the boot header"
+	default 0x0
+	range 0x0 0xffff
+	help
+	  The DDR ID the Ingenic burner writes at offset 0x80 of the SPL
+	  (twice, as both halves of the word). The SPL uses it to pick the
+	  DDR parameters when the eFuse SoC ID is not one it knows; with 0
+	  it then falls back to the last entry. Copy it from the SPL on the
+	  player's flash (0x62, X1600EN-DDR2, on the HiBy R1).
+
+endif
+
 config SOC_JZ4780
 	bool
 	select SUPPORT_LITTLE_ENDIAN
@@ -12,6 +68,17 @@ config SOC_JZ4780
 	help
 	  Support for Ingenic JZ4780 family SoCs.
 
+config SOC_X1600
+	bool
+	select PHYS_TO_BUS
+	select SUPPORT_LITTLE_ENDIAN
+	select SUPPORTS_CPU_MIPS32_R1
+	select SUPPORTS_CPU_MIPS32_R2
+	help
+	  Support for Ingenic X1600 family SoCs. U-Boot proper runs after
+	  an SPL that sets up the clocks and DDR: the vendor one, or with
+	  CONFIG_SPL this tree's (SPI NAND boot only).
+
 choice
 	prompt "Board select"
 
@@ -19,8 +86,19 @@ config TARGET_JZ4780_CI20
 	bool "Creator CI20 Reference Board"
 	select SOC_JZ4780
 
+config TARGET_HIBY_R1
+	bool "HiBy R1 music player (X1600)"
+	select SOC_X1600
+	select CRC7
+
+config TARGET_HIBY_R3PROII
+	bool "HiBy R3 Pro II music player (X1600)"
+	select SOC_X1600
+	select CRC7
+
 endchoice
 
 source "board/imgtec/ci20/Kconfig"
+source "board/hiby/x1600/Kconfig"
 
 endmenu

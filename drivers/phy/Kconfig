@@ -122,6 +122,14 @@ config BCM_SR_PCIE_PHY
 	  Enable this to support the Broadcom Stingray PCIe PHY
 	  If unsure, say N.
 
+config PHY_INGENIC_X1600_USB
+	bool "Ingenic X1600 USB PHY"
+	depends on PHY && ARCH_JZ47XX
+	help
+	  The USB PHY of the Ingenic X1600, set up for device mode (VBUS
+	  and B-session always valid) with the tuning Ingenic's Linux PHY
+	  driver applies. For the DWC2 gadget.
+
 config PHY_DA8XX_USB
 	bool "TI DA8xx USB PHY Driver"
 	depends on PHY && ARCH_DAVINCI

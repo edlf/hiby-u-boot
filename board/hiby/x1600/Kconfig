@@ -1,0 +1,57 @@
+if TARGET_HIBY_R1 || TARGET_HIBY_R3PROII
+
+config SYS_BOARD
+	default "x1600"
+
+config SYS_VENDOR
+	default "hiby"
+
+config SYS_CONFIG_NAME
+	default "hiby_x1600"
+
+config TEXT_BASE
+	default 0x80100000
+
+if SPL
+
+comment "SPL boot keys (SADC AUX0 key ladder, mV, sampled once)"
+
+config HIBY_SPL_KEY_RECOVERY_MIN_MV
+	int "Recovery key (Volume up): lowest reading"
+	default 1600
+	help
+	  A reading in the recovery window boots kernel2/rootfs2, over the
+	  "ota" record (vendor CONFIG_HIBY_ADC_KEY_MIN_MV/MAX_MV).
+
+config HIBY_SPL_KEY_RECOVERY_MAX_MV
+	int "Recovery key (Volume up): highest reading"
+	default 1800
+
+config HIBY_SPL_KEY_FASTBOOT_MIN_MV
+	int "Fastboot key (Play/Pause): lowest reading"
+	default 0
+	help
+	  A reading in the fastboot window starts U-Boot proper
+	  (vendor CONFIG_HIBY_FASTBOOT_KEY_MIN_MV/MAX_MV).
+
+config HIBY_SPL_KEY_FASTBOOT_MAX_MV
+	int "Fastboot key (Play/Pause): highest reading"
+	default 100
+
+config HIBY_SPL_KEY_NORMAL_MIN_MV
+	int "Normal-boot key (Volume down): lowest reading"
+	default 1015 if TARGET_HIBY_R3PROII
+	default 900
+	help
+	  A reading in the normal window boots kernel/rootfs, over the
+	  "ota" record, the U-Boot request, the reboot signatures and the
+	  other keys (vendor CONFIG_HIBY_NORMAL_KEY_MIN_MV/MAX_MV).
+
+config HIBY_SPL_KEY_NORMAL_MAX_MV
+	int "Normal-boot key (Volume down): highest reading"
+	default 1215 if TARGET_HIBY_R3PROII
+	default 1100
+
+endif
+
+endif

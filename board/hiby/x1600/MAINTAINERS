@@ -1,0 +1,23 @@
+HIBY X1600 PLAYERS
+M:	edlf
+S:	Maintained
+F:	board/hiby/x1600/
+F:	include/configs/hiby_x1600.h
+F:	configs/hiby_r1_defconfig
+F:	configs/hiby_r3proii_defconfig
+F:	arch/mips/dts/hiby-r1.dts
+F:	arch/mips/dts/hiby-r3proii.dts
+F:	arch/mips/dts/x1600.dtsi
+F:	arch/mips/mach-jz47xx/x1600/
+F:	arch/mips/mach-jz47xx/include/mach/x1600.h
+F:	drivers/gpio/ingenic_gpio.c
+F:	drivers/spi/ingenic_sfc.c
+F:	drivers/phy/phy-ingenic-x1600-usb.c
+F:	drivers/fastboot/fb_mtd.c
+F:	include/fb_mtd.h
+F:	drivers/mtd/nand/spi/zbit.c
+F:	drivers/adc/ingenic-sadc.c
+F:	drivers/pwm/pwm-ingenic.c
+F:	drivers/video/ingenic_lcdc.c
+F:	drivers/video/hiby-panel.c
+F:	tools/ingenic_spl_crc.c

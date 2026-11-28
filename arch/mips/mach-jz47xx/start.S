@@ -11,7 +11,11 @@
 #include <asm/addrspace.h>
 #include <asm/cacheops.h>
 #include <asm/cache.h>
+#ifdef CONFIG_SOC_X1600
+#include "x1600/spl_header.S"
+#else
 #include <mach/jz4780.h>
+#endif
 
 	.set noreorder
 
@@ -20,8 +24,16 @@
 _start:
 #ifdef CONFIG_XPL_BUILD
 
+#ifdef CONFIG_SOC_X1600
+	/*
+	 * The boot ROM's SPI NAND header page (2048 bytes) and the code
+	 * after it, which the ROM enters (x1600/spl_header.S).
+	 */
+	X1600_SPL_HEADER
+#else
 	/* magic value ("MSPL") */
 	.word 0x4d53504c
+#endif
 
 	/* Invalidate BTB */
 	mfc0	t0, CP0_CONFIG, 7
@@ -49,8 +61,18 @@ _start:
 	sw	t1, 0x24(t0)
 #endif
 
+#ifdef CONFIG_SOC_X1600
+	/*
+	 * No stack set up: keep the boot ROM's, as the vendor SPL does
+	 * (its start.S sets sp only with CONFIG_SPL_STACK, which the X1600
+	 * configurations leave undefined). Nothing else is set up either:
+	 * like the vendor SPL, this relies on the ROM's cache setup for
+	 * the SPL area (code, data, BSS, stack) until DDR is up.
+	 */
+#else
 	/* Set up stack */
 	li	sp, CONFIG_SPL_STACK
+#endif
 
 	b		board_init_f
 	 nop

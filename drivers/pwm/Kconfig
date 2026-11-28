@@ -62,6 +62,13 @@ config PWM_EXYNOS
 	  used. It provides 5 channels which can be independently
 	  programmed. Channel 4 (the last) is normally used as a timer.
 
+config PWM_INGENIC
+	bool "Ingenic X1600 PWM"
+	depends on DM_PWM && ARCH_JZ47XX
+	help
+	  PWM driver for the Ingenic X1600 (waveform mode). Only channel 0
+	  (PC00), the HiBy players' backlight, has its pin set up.
+
 config PWM_MESON
 	bool "Enable support for Amlogic Meson SoCs PWM"
 	help

@@ -275,6 +275,16 @@ config ICH_SPI
 	  access the SPI NOR flash on platforms embedding this Intel
 	  ICH IP core.
 
+config INGENIC_SFC
+	bool "Ingenic X1600 SPI flash controller"
+	depends on ARCH_JZ47XX
+	depends on SPI_MEM
+	help
+	  spi-mem driver for the SFC of the Ingenic X1600, for SPI NAND
+	  (and NOR) flash through the generic MTD drivers. Single, dual
+	  and quad data; the CPU moves the data. It keeps the clock,
+	  timing and pins that the vendor SPL set up.
+
 config IPROC_QSPI
 	bool "Broadcom iProc QSPI Flash Controller driver"
 	help

@@ -533,6 +533,22 @@ config FRAMEBUFFER_VESA_MODE
 	default 0x11B if FRAMEBUFFER_VESA_MODE_11B
 	default 0x117 if FRAMEBUFFER_VESA_MODE_USER
 
+config VIDEO_INGENIC_LCDC
+	bool "Ingenic X1600 LCD controller"
+	depends on VIDEO && PANEL && ARCH_JZ47XX
+	help
+	  Video driver for the LCD controller of the Ingenic X1600, for a
+	  parallel RGB (TFT) panel, with an RGB565 frame. The panel is
+	  named by the controller's "ingenic,panel" property.
+
+config VIDEO_HIBY_PANEL
+	bool "HiBy X1600 player LCD panels"
+	depends on PANEL && DM_GPIO && DM_REGULATOR && ADC
+	help
+	  The RGB panels of the HiBy R1 (480x800, either of its two
+	  versions, told apart by an ADC voltage) and R3 Pro II (480x720),
+	  set up over a bit-banged SPI as the players' own firmware does.
+
 config VIDEO_LCD_ANX9804
 	bool "ANX9804 bridge chip"
 	help

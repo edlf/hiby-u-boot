@@ -849,6 +849,13 @@ config SPL_MD5
 	  security applications, but it can be useful for providing a quick
 	  checksum of a block of data.
 
+config CRC7
+	bool "Support for CRC7"
+	default y if MMC_SPI
+	help
+	  Enables CRC7 support (the SD/MMC command CRC), used by the MMC
+	  SPI driver and by boards that check boot images with it.
+
 config CRC8
 	def_bool y
 	help

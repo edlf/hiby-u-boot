@@ -42,8 +42,6 @@
 #include <asm/unaligned.h>
 #include <asm/io.h>
 
-#include <asm/mach-types.h>
-
 #include <power/regulator.h>
 
 #include "../common/dwc2_core.h"
@@ -226,6 +224,7 @@ static int udc_enable(struct dwc2_udc *dev)
 {
 	debug_cond(DEBUG_SETUP != 0, "%s: %p\n", __func__, dev);
 
+	dwc2_udc_trace_reset();
 	otg_phy_init(dev);
 	reconfig_usbd(dev);
 
@@ -947,6 +946,22 @@ int dwc2_udc_handle_interrupt(void)
 	u32 intr_status = readl(&reg->global_regs.gintsts);
 	u32 gintmsk = readl(&reg->global_regs.gintmsk);
 
+#if IS_ENABLED(CONFIG_USB_GADGET_DWC2_OTG_TRACE)
+	{
+		/* raw changes, the SOF and FIFO-empty bits left out */
+		static u32 last_raw, last_oi, last_ii;
+		u32 raw = intr_status & ~(GINTSTS_SOF | BIT(5));
+		u32 oi = readl(&reg->device_regs.out_endp[EP0_CON].doepint);
+		u32 ii = readl(&reg->device_regs.in_endp[EP0_CON].diepint);
+
+		if (raw != last_raw || oi != last_oi || ii != last_ii)
+			trc('g', raw, oi, ii);
+		last_raw = raw;
+		last_oi = oi;
+		last_ii = ii;
+	}
+#endif
+
 	if (intr_status & gintmsk)
 		return dwc2_udc_irq(1, (void *)the_controller);
 
@@ -993,7 +1008,8 @@ static int dwc2_udc_otg_of_to_plat(struct udevice *dev)
 	void (*set_params)(struct dwc2_plat_otg_data *data);
 	int ret;
 
-	plat->regs_otg = dev_read_addr(dev);
+	/* mapped: a physical address is not a pointer on every arch (MIPS) */
+	plat->regs_otg = (uintptr_t)dev_remap_addr(dev);
 
 	plat->rx_fifo_sz = dev_read_u32_default(dev, "g-rx-fifo-size", 0);
 	plat->np_tx_fifo_sz = dev_read_u32_default(dev, "g-np-tx-fifo-size", 0);

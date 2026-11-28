@@ -26,6 +26,14 @@ config ADC_EXYNOS
 	  - 12-bit resolution
 	  - 600 KSPS of sample rate
 
+config ADC_INGENIC
+	bool "Ingenic X1600 SADC"
+	depends on ADC && ARCH_JZ47XX
+	help
+	  Driver for the SADC of the Ingenic X1600: four 12-bit auxiliary
+	  channels, converted one at a time. For key ladders (adc-keys) and
+	  board ID voltages.
+
 config ADC_SANDBOX
 	bool "Enable Sandbox ADC test driver"
 	depends on ADC

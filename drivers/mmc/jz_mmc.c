@@ -129,6 +129,8 @@ struct jz_mmc_priv {
 #define JZ_MMC_BUS_WIDTH_4	0x2
 #define JZ_MMC_BUS_WIDTH_8	0x3
 #define JZ_MMC_SENT_INIT	BIT(2)
+/* X1000 family: the reset bit stays set until cleared, no IS_RESETTING */
+#define JZ_MMC_RESET_CLEAR	BIT(3)
 };
 
 static int jz_mmc_clock_rate(void)
@@ -349,10 +351,17 @@ static int jz_mmc_core_init(struct mmc *mmc)
 
 	/* Reset */
 	writel(MSC_STRPCL_RESET, priv->regs + MSC_STRPCL);
-	ret = wait_for_bit_le32(priv->regs + MSC_STAT,
-				MSC_STAT_IS_RESETTING, false, 10000, false);
-	if (ret)
-		return ret;
+	if (priv->flags & JZ_MMC_RESET_CLEAR) {
+		/* as the X1600 SDK: clear it again, nothing to wait for */
+		writel(readl(priv->regs + MSC_STRPCL) & ~MSC_STRPCL_RESET,
+		       priv->regs + MSC_STRPCL);
+	} else {
+		ret = wait_for_bit_le32(priv->regs + MSC_STAT,
+					MSC_STAT_IS_RESETTING, false, 10000,
+					false);
+		if (ret)
+			return ret;
+	}
 
 	/* Maximum timeouts */
 	writel(0xffff, priv->regs + MSC_RESTO);
@@ -483,11 +492,13 @@ static int jz_mmc_probe(struct udevice *dev)
 
 	plat->mmc.priv = priv;
 	upriv->mmc = &plat->mmc;
+	priv->flags |= dev_get_driver_data(dev);
 	return jz_mmc_core_init(&plat->mmc);
 }
 
 static const struct udevice_id jz_mmc_ids[] = {
 	{ .compatible = "ingenic,jz4780-mmc" },
+	{ .compatible = "ingenic,x1600-mmc", .data = JZ_MMC_RESET_CLEAR },
 	{ }
 };
 

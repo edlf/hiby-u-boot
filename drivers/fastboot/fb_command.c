@@ -11,6 +11,7 @@
 #include <fastboot-internal.h>
 #include <fb_block.h>
 #include <fb_mmc.h>
+#include <fb_mtd.h>
 #include <fb_nand.h>
 #include <fb_spi_flash.h>
 #include <memalign.h>
@@ -58,6 +59,9 @@ static void oem_console(char *, char *);
 static void oem_board(char *, char *);
 static void run_ucmd(char *, char *);
 static void run_acmd(char *, char *);
+static void fetch(char *, char *);
+static void oem_partitions(char *, char *);
+static void oem_bootrom(char *, char *);
 #if CONFIG_IS_ENABLED(FASTBOOT_CMD_FLASHING)
 static void flashing_lock(char *, char *);
 static void flashing_unlock(char *, char *);
@@ -210,6 +214,20 @@ static const struct fastboot_command commands[FASTBOOT_COMMAND_COUNT] = {
 					      (flashing_get_unlock_ability),
 					      (NULL))
 	},
+	[FASTBOOT_COMMAND_FETCH] = {
+		.command = "fetch",
+		.dispatch = CONFIG_IS_ENABLED(FASTBOOT_FETCH, (fetch), (NULL))
+	},
+	[FASTBOOT_COMMAND_OEM_PARTITIONS] = {
+		.command = "oem partitions",
+		.dispatch = CONFIG_IS_ENABLED(FASTBOOT_FLASH_MTD,
+					      (oem_partitions), (NULL))
+	},
+	[FASTBOOT_COMMAND_OEM_BOOTROM] = {
+		.command = "oem bootrom",
+		.dispatch = CONFIG_IS_ENABLED(FASTBOOT_OEM_BOOTROM,
+					      (oem_bootrom), (NULL))
+	},
 };
 #endif
 
@@ -255,6 +273,12 @@ void fastboot_multiresponse(int cmd, char *response)
 	case FASTBOOT_COMMAND_GETVAR:
 		fastboot_getvar_all(response);
 		break;
+	case FASTBOOT_COMMAND_OEM_PARTITIONS:
+		if (CONFIG_IS_ENABLED(FASTBOOT_FLASH_MTD)) {
+			fastboot_mtd_partitions_next(response);
+			break;
+		}
+		fallthrough;
 	case FASTBOOT_COMMAND_OEM_CONSOLE:
 		if (CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_CONSOLE)) {
 			char buf[FASTBOOT_RESPONSE_LEN] = { 0 };
@@ -476,6 +500,10 @@ static void __maybe_unused flash(char *cmd_parameter, char *response)
 	if (CONFIG_IS_ENABLED(FASTBOOT_FLASH_SPI))
 		fastboot_spi_flash_write(cmd_parameter, fastboot_buf_addr,
 					 image_size, response);
+
+	if (CONFIG_IS_ENABLED(FASTBOOT_FLASH_MTD))
+		fastboot_mtd_flash_write(cmd_parameter, fastboot_buf_addr,
+					 image_size, response);
 }
 
 /**
@@ -500,6 +528,9 @@ static void __maybe_unused erase_partition(const char *name, char *response)
 
 	if (CONFIG_IS_ENABLED(FASTBOOT_FLASH_SPI))
 		fastboot_spi_flash_erase(name, response);
+
+	if (CONFIG_IS_ENABLED(FASTBOOT_FLASH_MTD))
+		fastboot_mtd_erase(name, response);
 }
 
 static void __maybe_unused erase(char *cmd_parameter, char *response)
@@ -608,6 +639,73 @@ static void __maybe_unused reboot_recovery(char *cmd_parameter,
 {
 	if (fastboot_set_reboot_flag(FASTBOOT_REBOOT_REASON_RECOVERY))
 		fastboot_fail("Cannot set recovery flag", response);
+	else
+		fastboot_okay(NULL, response);
+}
+
+/*
+ * fetch - "fetch:<partition>:<offset>:<size>" (fastboot fetch): read @size
+ * bytes at @offset into the download buffer and answer DATA; the
+ * transport then sends them (fastboot_fetch_next()) and OKAY.
+ */
+static const u8 *fetch_data;
+static u32 fetch_left;
+
+u32 fastboot_fetch_next(const void **data, u32 max)
+{
+	u32 n = min(fetch_left, max);
+
+	*data = fetch_data;
+	fetch_data += n;
+	fetch_left -= n;
+	return n;
+}
+
+static void __maybe_unused fetch(char *cmd_parameter, char *response)
+{
+	char *part, *off_s, *size_s, *end;
+	u64 off;
+	ulong size;
+
+	fetch_left = 0;
+	part = strsep(&cmd_parameter, ":");
+	off_s = strsep(&cmd_parameter, ":");
+	size_s = cmd_parameter;
+	if (!part || !off_s || !size_s) {
+		fastboot_fail("usage: fetch:partition:offset:size", response);
+		return;
+	}
+	off = simple_strtoull(off_s, &end, 0);
+	if (*end) {
+		fastboot_fail("bad offset", response);
+		return;
+	}
+	size = simple_strtoul(size_s, &end, 0);
+	if (*end || !size || size > fastboot_buf_size) {
+		fastboot_fail("bad size (see max-fetch-size)", response);
+		return;
+	}
+
+	if (fastboot_mtd_fetch(part, off, size, fastboot_buf_addr, response))
+		return;
+
+	fetch_data = fastboot_buf_addr;
+	fetch_left = size;
+	fastboot_response("DATA", response, "%08lx", size);
+}
+
+/* oem partitions - the partition table, one INFO line each */
+static void __maybe_unused oem_partitions(char *cmd_parameter, char *response)
+{
+	fastboot_mtd_partitions_start();
+	fastboot_response(FASTBOOT_MULTIRESPONSE_START, response, NULL);
+}
+
+/* oem bootrom - reset into the SoC's mask ROM (its USB boot mode) */
+static void __maybe_unused oem_bootrom(char *cmd_parameter, char *response)
+{
+	if (fastboot_set_reboot_flag(FASTBOOT_REBOOT_REASON_BOOTROM))
+		fastboot_fail("Cannot set the boot ROM flag", response);
 	else
 		fastboot_okay(NULL, response);
 }

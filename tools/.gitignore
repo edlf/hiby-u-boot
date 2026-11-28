@@ -19,6 +19,7 @@
 /ifdtool
 /ifwitool
 /img2srec
+/ingenic_spl_crc
 /kwboot
 /lib/
 /mips-relocs

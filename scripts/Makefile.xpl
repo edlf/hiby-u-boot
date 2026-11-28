@@ -338,6 +338,13 @@ $(obj)/$(SPL_BIN)-dtb.bin: $(obj)/$(SPL_BIN)-nodtb.bin \
 
 $(obj)/$(SPL_BIN).bin: $(obj)/$(SPL_BIN)-dtb.bin FORCE
 	$(call if_changed,copy)
+else ifeq ($(CONFIG_SOC_X1600)$(SPL_BIN),yu-boot-spl)
+# Ingenic X1600: fill in the boot ROM header (lengths, crc7s)
+quiet_cmd_x1600_spl = X1600SPL $@
+cmd_x1600_spl = cat $< > $@ && $(objtree)/tools/ingenic_spl_crc $@
+
+$(obj)/$(SPL_BIN).bin: $(obj)/$(SPL_BIN)-nodtb.bin FORCE
+	$(call if_changed,x1600_spl)
 else
 $(obj)/$(SPL_BIN).bin: $(obj)/$(SPL_BIN)-nodtb.bin FORCE
 	$(call if_changed,copy)

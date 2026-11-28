@@ -22,6 +22,96 @@
 #include <linux/bitfield.h>
 #include <linux/bug.h>
 
+/*
+ * USB_GADGET_DWC2_OTG_TRACE: a record of the EP0 and bus events in RAM,
+ * kept quiet (no printing while USB runs) and shown afterwards with
+ * dwc2_udc_trace_dump() ("hiby usbtrace"), for boards without a UART.
+ */
+#if IS_ENABLED(CONFIG_USB_GADGET_DWC2_OTG_TRACE)
+#include <time.h>
+#include <asm/mipsregs.h>
+#define TRC_MAX		400
+static struct trc_ev {
+	u32 us;
+	char what;
+	u32 a, b, c;
+} trc_ev[TRC_MAX];
+static int trc_n, trc_lost;
+
+static void trc(char what, u32 a, u32 b, u32 c)
+{
+	struct trc_ev *e;
+
+	if (trc_n >= TRC_MAX) {
+		trc_lost++;
+		return;
+	}
+	e = &trc_ev[trc_n++];
+	e->us = timer_get_us();
+	e->what = what;
+	e->a = a;
+	e->b = b;
+	e->c = c;
+}
+
+void dwc2_udc_trace_reset(void)
+{
+	trc_n = 0;
+	trc_lost = 0;
+}
+
+void dwc2_udc_trace_dump(int first, int count)
+{
+	u32 t0 = trc_n ? trc_ev[0].us : 0;
+	int i;
+
+	if (!first) {
+		volatile u32 sink = 0;
+		u32 t, cpu, mmio, tmr;
+		int k;
+
+		/* how fast this runs: a CPU loop, OTG reads, timer reads */
+		t = timer_get_us();
+		for (k = 0; k < 100000; k++)
+			sink += k;
+		cpu = timer_get_us() - t;
+		t = timer_get_us();
+		for (k = 0; reg && k < 1000; k++)
+			sink += readl(&reg->global_regs.gintsts);
+		mmio = timer_get_us() - t;
+		t = timer_get_us();
+		for (k = 0; k < 1000; k++)
+			sink += timer_get_us();
+		tmr = timer_get_us() - t;
+		printf("now: DCFG %08x DSTS %08x GINTSTS %08x\n"
+		       "DOEPCTL0 %08x DOEPTSIZ0 %08x DOEPINT0 %08x\n",
+		       reg ? readl(&reg->device_regs.dcfg) : 0,
+		       reg ? readl(&reg->device_regs.dsts) : 0,
+		       reg ? readl(&reg->global_regs.gintsts) : 0,
+		       reg ? readl(&reg->device_regs.out_endp[0].doepctl) : 0,
+		       reg ? readl(&reg->device_regs.out_endp[0].doeptsiz) : 0,
+		       reg ? readl(&reg->device_regs.out_endp[0].doepint) : 0);
+		(void)cpu; (void)mmio; (void)tmr;
+	}
+	printf("USB: %d events%s (ms.us, event, values)\n", trc_n,
+	       trc_lost ? ", more lost" : "");
+	for (i = first; i < trc_n && i < first + count; i++) {
+		u32 t = trc_ev[i].us - t0;
+
+		printf("%3d %5u.%03u %c %08x %08x %08x\n", i, t / 1000,
+		       t % 1000, trc_ev[i].what, trc_ev[i].a, trc_ev[i].b, trc_ev[i].c);
+	}
+}
+
+int dwc2_udc_trace_count(void)
+{
+	return trc_n;
+}
+#else
+static inline void trc(char what, u32 a, u32 b, u32 c) { }
+void dwc2_udc_trace_reset(void) { }
+#endif
+
 static u8 clear_feature_num;
 int clear_feature_flag;
 
@@ -42,13 +132,40 @@ static inline void dwc2_udc_ep0_zlp(struct dwc2_udc *dev)
 	dev->ep0state = WAIT_FOR_IN_COMPLETE;
 }
 
+/*
+ * EP0 OUT is armed for up to three back-to-back SETUP packets (SUPCnt 3,
+ * 24 bytes), as the Synopsys databook and the Ingenic vendor driver have
+ * it: a SETUP that arrives before the previous request is finished
+ * lands in the buffer instead of finding EP0 OUT unarmed. The buffer
+ * (usb_ctrl) is 32 bytes; dwc2_fifo_read_setup() takes the newest.
+ */
+#define EP0_SETUP_BYTES		(3 * sizeof(struct usb_ctrlrequest))
+#define EP0_OUT_SIZE		(FIELD_PREP(DOEPTSIZ0_SUPCNT_MASK, 3) | \
+				 DOEPTSIZ0_PKTCNT | EP0_SETUP_BYTES)
+
+/*
+ * usb_ctrl must hold no dirty cache line while the DMA owns it: where
+ * invalidation is a writeback and invalidate (the X1600's), a dirty line
+ * left by the CPU (dwc2_fifo_read_setup's memmove) would be written back
+ * over the next SETUP the DMA stores, whenever it was not evicted first.
+ */
+static void dwc2_ep0_out_buf_clean(void)
+{
+	flush_dcache_range((unsigned long)usb_ctrl,
+			   (unsigned long)usb_ctrl +
+			   ROUND(sizeof(struct usb_ctrlrequest),
+				 CONFIG_SYS_CACHELINE_SIZE));
+}
+
 static void dwc2_udc_pre_setup(void)
 {
 	debug_cond(DEBUG_IN_EP,
 		   "%s : Prepare Setup packets.\n", __func__);
 
-	writel(FIELD_PREP(DXEPTSIZ_PKTCNT_MASK, 1) | sizeof(struct usb_ctrlrequest),
-	       &reg->device_regs.out_endp[EP0_CON].doeptsiz);
+	dwc2_ep0_out_buf_clean();
+	trc('P', readl(&reg->device_regs.out_endp[EP0_CON].doepctl),
+	    readl(&reg->device_regs.out_endp[EP0_CON].doeptsiz), 0);
+	writel(EP0_OUT_SIZE, &reg->device_regs.out_endp[EP0_CON].doeptsiz);
 	writel(phys_to_bus((unsigned long)usb_ctrl_dma_addr),
 	       &reg->device_regs.out_endp[EP0_CON].doepdma);
 
@@ -70,8 +187,8 @@ static inline void dwc2_ep0_complete_out(void)
 	debug_cond(DEBUG_IN_EP,
 		"%s : Prepare Complete Out packet.\n", __func__);
 
-	writel(FIELD_PREP(DXEPTSIZ_PKTCNT_MASK, 1) | sizeof(struct usb_ctrlrequest),
-	       &reg->device_regs.out_endp[EP0_CON].doeptsiz);
+	dwc2_ep0_out_buf_clean();
+	writel(EP0_OUT_SIZE, &reg->device_regs.out_endp[EP0_CON].doeptsiz);
 	writel(phys_to_bus((unsigned long)usb_ctrl_dma_addr),
 	       &reg->device_regs.out_endp[EP0_CON].doepdma);
 
@@ -152,6 +269,19 @@ static int setdma_tx(struct dwc2_ep *ep, struct dwc2_request *req)
 	/* Flush the endpoint's Tx FIFO */
 	dwc2_flush_tx_fifo(reg, ep->fifo_num);
 
+	trc('T', ep_num << 24 | ep->len,
+	    readl(&reg->device_regs.in_endp[ep_num].diepctl),
+	    readl(&reg->device_regs.in_endp[ep_num].diepint));
+#if IS_ENABLED(CONFIG_USB_GADGET_DWC2_OTG_TRACE)
+	if (ep_num == EP0_CON && length) {
+		/* what the DMA will read: RAM, past the caches */
+		u32 *u = (u32 *)CKSEG1ADDR(CPHYSADDR((unsigned long)buf));
+
+		trc('D', (u32)(unsigned long)buf, u[0], u[1]);
+		trc('d', u[2], u[3], u[4]);
+		trc('c', buf[2], buf[3], buf[4]);
+	}
+#endif
 	writel(phys_to_bus((unsigned long)ep->dma_buf), &reg->device_regs.in_endp[ep_num].diepdma);
 	writel(FIELD_PREP(DXEPTSIZ_PKTCNT_MASK, pktcnt) |
 	       FIELD_PREP(DXEPTSIZ_XFERSIZE_MASK, length),
@@ -371,6 +501,9 @@ static void process_ep_in_intr(struct dwc2_udc *dev)
 
 			/* Interrupt Clear */
 			writel(ep_intr_status, &reg->device_regs.in_endp[ep_num].diepint);
+			trc('I', ep_num << 24 | ep_intr_status,
+			    readl(&reg->device_regs.in_endp[ep_num].dieptsiz),
+			    dev->ep0state);
 
 			if (ep_intr_status & DIEPMSK_XFERCOMPLMSK) {
 				complete_tx(dev, ep_num);
@@ -403,8 +536,6 @@ static void process_ep_out_intr(struct dwc2_udc *dev)
 	u32 ep_intr, ep_intr_status;
 	u8 ep_num = 0;
 	u32 ep_tsr = 0, xfer_size = 0;
-	u32 epsiz_reg = reg->device_regs.out_endp[ep_num].doeptsiz;
-	u32 req_size = sizeof(struct usb_ctrlrequest);
 
 	ep_intr = readl(&reg->device_regs.daint);
 	debug_cond(DEBUG_OUT_EP != 0,
@@ -422,15 +553,24 @@ static void process_ep_out_intr(struct dwc2_udc *dev)
 
 			/* Interrupt Clear */
 			writel(ep_intr_status, &reg->device_regs.out_endp[ep_num].doepint);
+			trc('O', ep_num << 24 | ep_intr_status,
+			    readl(&reg->device_regs.out_endp[ep_num].doeptsiz),
+			    dev->ep0state);
 
 			if (ep_num == 0) {
 				if (ep_intr_status & DOEPMSK_XFERCOMPLMSK) {
-					ep_tsr = readl(&epsiz_reg);
+					ep_tsr = readl(&reg->device_regs.out_endp[0].doeptsiz);
+					/* bytes left of the armed transfer */
 					xfer_size = ep_tsr & DOEPTSIZ0_XFERSIZE_MASK;
 
-					if (xfer_size == req_size &&
-					    dev->ep0state == WAIT_FOR_SETUP) {
-						dwc2_udc_pre_setup();
+					if (dev->ep0state == WAIT_FOR_SETUP) {
+						/*
+						 * A SETUP's own transfer is left to
+						 * the SETUP interrupt; only an empty
+						 * one re-arms EP0 here.
+						 */
+						if (xfer_size == EP0_SETUP_BYTES)
+							dwc2_udc_pre_setup();
 					} else if (dev->ep0state !=
 						   WAIT_FOR_OUT_COMPLETE) {
 						complete_rx(dev, ep_num);
@@ -452,6 +592,66 @@ static void process_ep_out_intr(struct dwc2_udc *dev)
 		}
 		ep_num++;
 		ep_intr >>= 1;
+	}
+}
+
+/* Wait (briefly) for an endpoint interrupt bit, then clear it */
+static void dwc2_wait_epint(u32 *epint, u32 bit)
+{
+	int i;
+
+	for (i = 0; i < 1000 && !(readl(epint) & bit); i++)
+		udelay(1);
+	writel(bit, epint);
+}
+
+/* Stop an endpoint transfer the core still has enabled */
+static void dwc2_ep_hw_disable(u32 *ctl, u32 *epint, bool in)
+{
+	if (!(readl(ctl) & DXEPCTL_EPENA))
+		return;
+	setbits_le32(ctl, DXEPCTL_SNAK);
+	if (in)
+		dwc2_wait_epint(epint, DXEPINT_INEPNAKEFF);
+	setbits_le32(ctl, DXEPCTL_EPDIS | DXEPCTL_SNAK);
+	dwc2_wait_epint(epint, DXEPINT_EPDISBLD);
+}
+
+/*
+ * A bus reset: address 0, nothing left of the previous control transfer
+ * or configuration, as Ingenic's driver and Linux's dwc2 do it. Windows
+ * resets the bus right after the first 64-byte GET_DESCRIPTOR, before its
+ * status stage: an EP0 IN still enabled, or its data still in the TX
+ * FIFO, would go out ahead of the next descriptor ("device descriptor
+ * request failed"). The core itself is not reset (see the USBRST case).
+ */
+static void dwc2_udc_bus_reset(struct dwc2_udc *dev)
+{
+	bool configured = false;
+	int i;
+
+	clrbits_le32(&reg->device_regs.dcfg, DCFG_DEVADDR_MASK);
+
+	dwc2_ep_hw_disable(&reg->device_regs.in_endp[EP0_CON].diepctl,
+			   &reg->device_regs.in_endp[EP0_CON].diepint, true);
+	for (i = 1; i < DWC2_MAX_ENDPOINTS; i++) {
+		if (dev->ep[i].desc)
+			configured = true;
+		dwc2_ep_hw_disable(&reg->device_regs.in_endp[i].diepctl,
+				   &reg->device_regs.in_endp[i].diepint, true);
+		dwc2_ep_hw_disable(&reg->device_regs.out_endp[i].doepctl,
+				   &reg->device_regs.out_endp[i].doepint,
+				   false);
+	}
+	dwc2_flush_tx_fifo(reg, GRSTCTL_TXFNUM_ALL);
+
+	nuke(&dev->ep[0], -ESHUTDOWN);
+
+	/* a reset of a configured device: the gadget starts over too */
+	if (configured && dev->driver && dev->driver->disconnect) {
+		for (i = 1; i < DWC2_MAX_ENDPOINTS; i++)
+			nuke(&dev->ep[i], -ESHUTDOWN);
+		dev->driver->disconnect(&dev->gadget);
 	}
 }
 
@@ -480,12 +680,16 @@ static int dwc2_udc_irq(int irq, void *_dev)
 		spin_unlock_irqrestore(&dev->lock, flags);
 		return IRQ_HANDLED;
 	}
+	if (intr_status & gintmsk)
+		trc('G', intr_status & gintmsk, readl(&reg->device_regs.daint),
+		    dev->ep0state);
 
 	if (intr_status & GINTSTS_ENUMDONE) {
 		debug_cond(DEBUG_ISR, "\tSpeed Detection interrupt\n");
 
 		writel(GINTSTS_ENUMDONE, &reg->global_regs.gintsts);
 		usb_status = FIELD_GET(DSTS_ENUMSPD_MASK, readl(&reg->device_regs.dsts));
+		trc('E', readl(&reg->device_regs.dsts), usb_status, 0);
 
 		if (usb_status != DSTS_ENUMSPD_HS) {
 			debug_cond(DEBUG_ISR,
@@ -552,19 +756,24 @@ static int dwc2_udc_irq(int irq, void *_dev)
 		debug_cond(DEBUG_ISR,
 			"\tReset interrupt - (GOTGCTL):0x%x\n", usb_status);
 		writel(GINTSTS_USBRST, &reg->global_regs.gintsts);
+		trc('R', usb_status, readl(&reg->device_regs.dsts),
+		    readl(&reg->device_regs.in_endp[EP0_CON].diepctl));
 
 		if (usb_status & (GOTGCTL_ASESVLD | GOTGCTL_BSESVLD)) {
-			if (reset_available) {
-				debug_cond(DEBUG_ISR,
-					"\t\tOTG core got reset (%d)!!\n",
-					reset_available);
-				reconfig_usbd(dev);
-				dev->ep0state = WAIT_FOR_SETUP;
-				reset_available = 0;
-				dwc2_udc_pre_setup();
-			} else
-				reset_available = 1;
-
+			/*
+			 * A bus reset means address 0 and a fresh EP0, no
+			 * more: the core is set up once, in udc_enable(), as
+			 * Linux's dwc2 and Ingenic's driver do. Soft-resetting
+			 * and soft-disconnecting it here (reconfig_usbd()),
+			 * while the host is still resetting the bus, raced
+			 * with it: when the reset was serviced late the core
+			 * missed the speed enumeration, and the host gave up
+			 * ("device descriptor request failed").
+			 */
+			dwc2_udc_bus_reset(dev);
+			dev->ep0state = WAIT_FOR_SETUP;
+			dwc2_udc_pre_setup();
+			reset_available = 1;
 		} else {
 			reset_available = 1;
 			debug_cond(DEBUG_ISR,
@@ -725,16 +934,28 @@ static int write_fifo_ep0(struct dwc2_ep *ep, struct dwc2_request *req)
 	return 0;
 }
 
-static int dwc2_fifo_read(struct dwc2_ep *ep, void *cp, int max)
+/*
+ * The SETUP packet, from where the DMA wrote it. Some cores (the Ingenic
+ * X1600's) keep EP0 OUT enabled after a SETUP, so the DMA address moves
+ * on and the next packet lands 8 bytes further: the newest one is the 8
+ * bytes before DOEPDMA. Up to three back-to-back packets fit the 32-byte
+ * buffer. The packet ends up at the start of usb_ctrl, where it is read.
+ */
+static void dwc2_fifo_read_setup(struct dwc2_ep *ep)
 {
-	invalidate_dcache_range((unsigned long)cp, (unsigned long)cp +
-				ROUND(max, CONFIG_SYS_CACHELINE_SIZE));
+	const size_t size = ROUND(sizeof(struct usb_ctrlrequest),
+				  CONFIG_SYS_CACHELINE_SIZE);
+	u32 dma = readl(&reg->device_regs.out_endp[EP0_CON].doepdma);
+	u32 done = dma - phys_to_bus((unsigned long)usb_ctrl_dma_addr);
 
-	debug_cond(DEBUG_EP0 != 0,
-		   "%s: bytes=%d, ep_index=%d 0x%p\n", __func__,
-		   max, ep_index(ep), cp);
-
-	return max;
+	invalidate_dcache_range((unsigned long)usb_ctrl,
+				(unsigned long)usb_ctrl + size);
+	if (done > 8 && done <= size && !(done % 8)) {
+		memmove(usb_ctrl, (u8 *)usb_ctrl + done - 8, 8);
+		/* EP0 OUT may still be armed: write the copy out now */
+		dwc2_ep0_out_buf_clean();
+	}
+	trc('S', ((u32 *)usb_ctrl)[0], ((u32 *)usb_ctrl)[1], done);
 }
 
 /**
@@ -746,7 +967,10 @@ static int dwc2_fifo_read(struct dwc2_ep *ep, void *cp, int max)
  */
 static void udc_set_address(struct dwc2_udc *dev, unsigned char address)
 {
-	setbits_le32(&reg->device_regs.dcfg, FIELD_PREP(DCFG_DEVADDR_MASK, address));
+	trc('A', address, readl(&reg->device_regs.dcfg), 0);
+	/* replace, not OR into, the address from an earlier enumeration */
+	clrsetbits_le32(&reg->device_regs.dcfg, DCFG_DEVADDR_MASK,
+			FIELD_PREP(DCFG_DEVADDR_MASK, address));
 
 	dwc2_udc_ep0_zlp(dev);
 
@@ -1264,7 +1488,7 @@ static void dwc2_ep0_setup(struct dwc2_udc *dev)
 	nuke(ep, -EPROTO);
 
 	/* read control req from fifo (8 bytes) */
-	dwc2_fifo_read(ep, usb_ctrl, 8);
+	dwc2_fifo_read_setup(ep);
 
 	debug_cond(DEBUG_SETUP != 0,
 		   "%s: bRequestType = 0x%x(%s), bRequest = 0x%x"

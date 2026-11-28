@@ -243,6 +243,8 @@ hostprogs-always-$(CONFIG_ARCH_SUNXI) += mksunxiboot
 hostprogs-always-$(CONFIG_ARCH_SUNXI) += sunxi-spl-image-builder
 sunxi-spl-image-builder-objs := sunxi-spl-image-builder.o generated/lib/bch.o
 
+hostprogs-always-$(CONFIG_SOC_X1600) += ingenic_spl_crc
+
 hostprogs-always-$(CONFIG_NETCONSOLE) += ncb
 
 hostprogs-always-$(CONFIG_ARCH_KIRKWOOD) += kwboot

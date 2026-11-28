@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-2.0+
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+	compatible = "ingenic,x1600";
+
+	pinctrl: pinctrl@10010000 {
+		compatible = "ingenic,x1600-pinctrl";
+		reg = <0x10010000 0x600>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		gpa: gpio@0 {
+			compatible = "ingenic,x1600-gpio";
+			reg = <0>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		gpb: gpio@1 {
+			compatible = "ingenic,x1600-gpio";
+			reg = <1>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		gpc: gpio@2 {
+			compatible = "ingenic,x1600-gpio";
+			reg = <2>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		gpd: gpio@3 {
+			compatible = "ingenic,x1600-gpio";
+			reg = <3>;
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+	};
+
+	/*
+	 * The UARTs run from EXTAL; the board sets the clock the driver
+	 * should assume (see board/hiby/x1600/board.c for the 3 Mbaud
+	 * oversampling).
+	 */
+	uart0: serial@10030000 {
+		compatible = "ingenic,x1000-uart";
+		reg = <0x10030000 0x100>;
+		reg-shift = <2>;
+		status = "disabled";
+	};
+
+	uart1: serial@10031000 {
+		compatible = "ingenic,x1000-uart";
+		reg = <0x10031000 0x100>;
+		reg-shift = <2>;
+		status = "disabled";
+	};
+
+	uart2: serial@10032000 {
+		compatible = "ingenic,x1000-uart";
+		reg = <0x10032000 0x100>;
+		reg-shift = <2>;
+		status = "disabled";
+	};
+
+	sfc: spi@13440000 {
+		compatible = "ingenic,x1600-sfc";
+		reg = <0x13440000 0x2000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	usb_phy: usb-phy@10078000 {
+		compatible = "ingenic,x1600-usb-phy";
+		reg = <0x10078000 0x1000>;
+		#phy-cells = <0>;
+		status = "disabled";
+	};
+
+	sadc: adc@10070000 {
+		compatible = "ingenic,x1600-sadc";
+		reg = <0x10070000 0x100>;
+		#io-channel-cells = <1>;
+		vdd-microvolts = <3300000>;
+		status = "disabled";
+	};
+
+	lcd: lcd-controller@13050000 {
+		compatible = "ingenic,x1600-lcd";
+		reg = <0x13050000 0xa000>;
+		status = "disabled";
+	};
+
+	/*
+	 * FIFOs in words: 3576 in all (the vendor kernel's x1600.dtsi); the
+	 * U-Boot driver takes one size for every IN endpoint.
+	 */
+	otg: usb@13500000 {
+		compatible = "snps,dwc2";
+		reg = <0x13500000 0x40000>;
+		phys = <&usb_phy>;
+		phy-names = "usb2-phy";
+		dr_mode = "peripheral";
+		g-rx-fifo-size = <1047>;
+		g-np-tx-fifo-size = <128>;
+		g-tx-fifo-size = <256 256 256 256 256 256 256 256>;
+		status = "disabled";
+	};
+
+	/* MSC0 is the Wi-Fi's SDIO on the HiBy players: not described */
+	mmc1: mmc@13460000 {
+		compatible = "ingenic,x1600-mmc";
+		reg = <0x13460000 0x1000>;
+		status = "disabled";
+	};
+
+	pwm: pwm@134c0000 {
+		compatible = "ingenic,x1600-pwm";
+		reg = <0x134c0000 0x100>;
+		#pwm-cells = <2>;
+		status = "disabled";
+	};
+};

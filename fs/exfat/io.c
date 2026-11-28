@@ -412,7 +412,8 @@ struct exfat_dev* exfat_open(const char* spec, enum exfat_mode mode)
 		return NULL;
 	}
 	dev->mode = EXFAT_MODE_RW;
-	dev->size = ctxt.cur_part_info.size * ctxt.cur_part_info.blksz;
+	/* in 64 bits: the product overflows 32 on cards of 4 GiB and more */
+	dev->size = (loff_t)ctxt.cur_part_info.size * ctxt.cur_part_info.blksz;
 	dev->ctxt = &ctxt;
 
 	return dev;

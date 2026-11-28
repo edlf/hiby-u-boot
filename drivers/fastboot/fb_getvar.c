@@ -8,6 +8,7 @@
 #include <fastboot-internal.h>
 #include <fb_mmc.h>
 #include <fb_block.h>
+#include <fb_mtd.h>
 #include <fb_nand.h>
 #include <fb_spi_flash.h>
 #include <fs.h>
@@ -19,6 +20,7 @@
 static void getvar_version(char *var_parameter, char *response);
 static void getvar_version_bootloader(char *var_parameter, char *response);
 static void getvar_downloadsize(char *var_parameter, char *response);
+static void getvar_fetchsize(char *var_parameter, char *response);
 static void getvar_serialno(char *var_parameter, char *response);
 static void getvar_version_baseband(char *var_parameter, char *response);
 static void getvar_product(char *var_parameter, char *response);
@@ -52,6 +54,10 @@ static const struct {
 	}, {
 		.variable = "max-download-size",
 		.dispatch = getvar_downloadsize,
+		.list = true
+	}, {
+		.variable = "max-fetch-size",
+		.dispatch = getvar_fetchsize,
 		.list = true
 	}, {
 		.variable = "serialno",
@@ -144,6 +150,12 @@ static int getvar_get_part_info(const char *part_name, char *response,
 						     response);
 		if (r >= 0 && size)
 			*size = disk_part.size * disk_part.blksz;
+	} else if (CONFIG_IS_ENABLED(FASTBOOT_FLASH_MTD)) {
+		u64 sz;
+
+		r = fastboot_mtd_part_size(part_name, &sz, response);
+		if (r >= 0 && size)
+			*size = sz;
 	} else {
 		fastboot_fail("this storage is not supported in bootloader", response);
 		r = -ENODEV;
@@ -165,6 +177,15 @@ static void getvar_version_bootloader(char *var_parameter, char *response)
 static void getvar_downloadsize(char *var_parameter, char *response)
 {
 	fastboot_response("OKAY", response, "0x%08x", fastboot_buf_size);
+}
+
+/* "fetch" reads into the download buffer: at most its size at a time */
+static void getvar_fetchsize(char *var_parameter, char *response)
+{
+	if (CONFIG_IS_ENABLED(FASTBOOT_FETCH))
+		fastboot_response("OKAY", response, "0x%08x", fastboot_buf_size);
+	else
+		fastboot_fail("fetch not supported", response);
 }
 
 static void getvar_serialno(char *var_parameter, char *response)

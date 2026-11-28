@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-2.0+
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/linux-event-codes.h>
+#include "x1600.dtsi"
+
+/ {
+	model = "HiBy R3 Pro II";
+	compatible = "hiby,r3proii", "ingenic,x1600";
+
+	aliases {
+		serial2 = &uart2;
+	};
+
+	chosen {
+		stdout-path = "serial2:3000000n8";
+	};
+
+	/*
+	 * The key ladder on SADC channel 0, idle at 3.3 V
+	 * (/module_driver/keyboard_adc_multifunc.sh); each key matches
+	 * half way to its neighbours.
+	 *
+	 * The codes are the keyboard keys U-Boot sees (button-kbd), for
+	 * bootmenu: Volume up/down move, Power selects. Play/Pause, held to
+	 * get here, has no key of its own.
+	 */
+	adc-keys {
+		compatible = "adc-keys";
+		io-channels = <&sadc 0>;
+		keyup-threshold-microvolt = <3000000>;
+
+		/* reads 0 mV; not 0 here, which adc-keys takes as "none below" */
+		button-play {
+			label = "play";
+			linux,code = <KEY_PLAYPAUSE>;	/* no character */
+			press-threshold-microvolt = <10000>;
+		};
+
+		button-volume-down {
+			label = "volume-down";
+			linux,code = <KEY_DOWN>;
+			press-threshold-microvolt = <1115000>;
+		};
+
+		button-volume-up {
+			label = "volume-up";
+			linux,code = <KEY_UP>;
+			press-threshold-microvolt = <1650000>;
+		};
+	};
+
+	/* PC31, low while pressed (/module_driver/keyboard_gpio_add.sh) */
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		button-power {
+			label = "power";
+			linux,code = <KEY_ENTER>;
+			gpios = <&gpc 31 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	/*
+	 * The AXP2101's I2C0 on PB30 (SCL) and PB31 (SDA), bit-banged; the
+	 * CW2015 gauge and the MP2731 charger are on it too.
+	 */
+	i2c-pmu {
+		compatible = "i2c-gpio";
+		scl-gpios = <&gpb 30 GPIO_ACTIVE_HIGH>;
+		sda-gpios = <&gpb 31 GPIO_ACTIVE_HIGH>;
+		i2c-gpio,delay-us = <5>;	/* 100 kHz */
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		pmic@34 {
+			compatible = "x-powers,axp2101";
+			reg = <0x34>;
+
+			regulators {
+				/* the panel supplies (lcd_st7701_sbtc033001.sh) */
+				reg_lcd_vcc: bldo1 {
+					regulator-name = "lcd-vcc";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+
+				reg_lcd_vccio: bldo2 {
+					regulator-name = "lcd-vccio";
+					regulator-min-microvolt = <2800000>;
+					regulator-max-microvolt = <2800000>;
+				};
+			};
+		};
+	};
+
+	/* microSD power: PF14, high = on (/module_driver/soc_msc.sh) */
+	reg_sd: regulator-sd {
+		compatible = "regulator-fixed";
+		regulator-name = "sd-vcc";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpf 14 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		startup-delay-us = <10000>;
+	};
+
+	/* PWM 0 on PC00, 10 kHz, 40 % (/module_driver/pwm_backlight.sh) */
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 100000>;
+		default-brightness-level = <102>;
+	};
+
+	/*
+	 * ST7701S (SBTC033001), 480x720. SPI: SCK PA00, MOSI PA01, CS PB04;
+	 * reset PB05 (/module_driver/lcd_st7701_sbtc033001.sh)
+	 */
+	panel: panel {
+		compatible = "hiby,r3proii-panel";
+		reset-gpios = <&gpb 5 GPIO_ACTIVE_HIGH>;
+		spi-sck-gpios = <&gpa 0 GPIO_ACTIVE_HIGH>;
+		spi-mosi-gpios = <&gpa 1 GPIO_ACTIVE_HIGH>;
+		spi-cs-gpios = <&gpb 4 GPIO_ACTIVE_HIGH>;
+		vcc-supply = <&reg_lcd_vcc>;
+		vccio-supply = <&reg_lcd_vccio>;
+		backlight = <&backlight>;
+
+		/* lcd_st7701_sbtc033001.c lcdc_data: 62 Hz, 610 x 810 in all */
+		panel-timing {
+			clock-frequency = <30634200>;
+			hactive = <480>;
+			hfront-porch = <80>;
+			hback-porch = <40>;
+			hsync-len = <10>;
+			vactive = <720>;
+			vfront-porch = <40>;
+			vback-porch = <40>;
+			vsync-len = <10>;
+		};
+	};
+};
+
+&lcd {
+	bootph-all;
+	ingenic,panel = <&panel>;
+	ingenic,color-order = <0>;
+	status = "okay";
+};
+
+/* microSD, 4-bit; card detect PB22 (low = card in) is not used */
+&mmc1 {
+	bus-width = <4>;
+	vmmc-supply = <&reg_sd>;
+	cap-sd-highspeed;
+	status = "okay";
+};
+
+&otg {
+	status = "okay";
+};
+
+&usb_phy {
+	status = "okay";
+};
+
+/* port F: the SD power */
+&pinctrl {
+	gpf: gpio@5 {
+		compatible = "ingenic,x1600-gpio";
+		reg = <5>;
+		gpio-controller;
+		#gpio-cells = <2>;
+	};
+};
+
+&pwm {
+	status = "okay";
+};
+
+&sadc {
+	status = "okay";
+};
+
+&uart2 {
+	bootph-all;
+	/* 24 MHz EXTAL with 8x oversampling: 3 Mbaud at divisor 1 */
+	clock-frequency = <48000000>;
+	status = "okay";
+};
+
+/* SPI NAND, found by its ID. Clock and pins as the vendor SPL left them. */
+&sfc {
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+		spi-rx-bus-width = <4>;
+		spi-tx-bus-width = <4>;
+
+		/*
+		 * As the burner partition table at 0x5800 (sonix-tree
+		 * partitions/r3proii.txt). "uboot" holds the SPL and the table:
+		 * fastboot checks what is flashed there and will not erase
+		 * it (board/hiby/x1600/fastboot.c).
+		 */
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "uboot";
+				reg = <0x00000000 0x00080000>;
+			};
+
+			partition@80000 {
+				label = "kernel";
+				reg = <0x00080000 0x00500000>;
+			};
+
+			partition@580000 {
+				label = "rootfs";
+				reg = <0x00580000 0x02d00000>;
+			};
+
+			partition@3280000 {
+				label = "kernel2";
+				reg = <0x03280000 0x00500000>;
+			};
+
+			partition@3780000 {
+				label = "rootfs2";
+				reg = <0x03780000 0x01800000>;
+			};
+
+			partition@4f80000 {
+				label = "ota";
+				reg = <0x04f80000 0x00080000>;
+			};
+
+			partition@5000000 {
+				label = "userdata";
+				reg = <0x05000000 0x03000000>;
+			};
+		};
+	};
+};
