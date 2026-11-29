@@ -231,6 +231,16 @@ void fastboot_multiresponse(int cmd, char *response);
 void fastboot_set_interface_name(const char *s);
 
 /**
+ * fastboot_board_activity() - A long operation over USB starts or ends
+ *
+ * Called by the USB fastboot gadget around a flash or erase, and from the
+ * DATA response of a download or fetch until its transfer ends (or the
+ * connection goes). For a board to show it is busy; the default does
+ * nothing.
+ */
+void fastboot_board_activity(bool busy);
+
+/**
  * fastboot_fetch_next() - The next part of the data a "fetch" sends
  *
  * After "fetch" answered DATA, the transport sends the data in parts of

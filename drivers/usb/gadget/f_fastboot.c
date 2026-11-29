@@ -198,6 +198,10 @@ void fastboot_set_interface_name(const char *s)
 	fastboot_string_defs[0].s = s ? s : fastboot_name;
 }
 
+__weak void fastboot_board_activity(bool busy)
+{
+}
+
 static void rx_handler_command(struct usb_ep *ep, struct usb_request *req);
 
 static void fastboot_complete(struct usb_ep *ep, struct usb_request *req)
@@ -283,6 +287,9 @@ static void fastboot_unbind(struct usb_configuration *c, struct usb_function *f)
 static void fastboot_disable(struct usb_function *f)
 {
 	struct f_fastboot *f_fb = func_to_fastboot(f);
+
+	/* a transfer cut off by a disconnect never completes */
+	fastboot_board_activity(false);
 
 	usb_ep_disable(f_fb->out_ep);
 	usb_ep_disable(f_fb->in_ep);
@@ -463,6 +470,7 @@ static void rx_handler_dl_image(struct usb_ep *ep, struct usb_request *req)
 
 	if (req->status != 0) {
 		printf("Bad status: %d\n", req->status);
+		fastboot_board_activity(false);
 		return;
 	}
 
@@ -471,9 +479,11 @@ static void rx_handler_dl_image(struct usb_ep *ep, struct usb_request *req)
 
 	fastboot_data_download(buffer, transfer_size, response);
 	if (response[0]) {
+		fastboot_board_activity(false);
 		fastboot_tx_write_str(response);
 	} else if (!fastboot_data_remaining()) {
 		fastboot_data_complete(response);
+		fastboot_board_activity(false);
 
 		/*
 		 * Reset global transfer variable
@@ -512,6 +522,7 @@ static void tx_handler_fetch(struct usb_ep *ep, struct usb_request *req)
 	if (req->status) {
 		printf("fetch: transfer failed: %d\n", req->status);
 		fastboot_func->in_req->complete = fastboot_complete;
+		fastboot_board_activity(false);
 		return;
 	}
 	n = fastboot_fetch_next(&data, EP_BUFFER_SIZE);
@@ -520,6 +531,7 @@ static void tx_handler_fetch(struct usb_ep *ep, struct usb_request *req)
 		return;
 	}
 	fastboot_func->in_req->complete = fastboot_complete;
+	fastboot_board_activity(false);
 	fastboot_tx_write_str("OKAY");
 }
 
@@ -557,13 +569,20 @@ static void rx_handler_command(struct usb_ep *ep, struct usb_request *req)
 	char *cmdbuf = req->buf;
 	char response[FASTBOOT_RESPONSE_LEN] = {0};
 	int cmd = -1;
+	bool long_op;
 
 	if (req->status != 0 || req->length == 0)
 		return;
 
 	if (req->actual < req->length) {
 		cmdbuf[req->actual] = '\0';
+		long_op = !strncmp(cmdbuf, "flash:", 6) ||
+			  !strncmp(cmdbuf, "erase:", 6);
+		if (long_op)
+			fastboot_board_activity(true);
 		cmd = fastboot_handle_command(cmdbuf, response);
+		if (long_op)
+			fastboot_board_activity(false);
 	} else {
 		pr_err("buffer overflow\n");
 		fastboot_fail("buffer overflow", response);
@@ -580,6 +599,7 @@ static void rx_handler_command(struct usb_ep *ep, struct usb_request *req)
 	}
 
 	if (!strncmp("DATA", response, 4)) {
+		fastboot_board_activity(true);
 		if (cmd == FASTBOOT_COMMAND_FETCH) {
 			fastboot_func->in_req->complete = tx_handler_fetch;
 		} else {

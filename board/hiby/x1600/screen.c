@@ -26,6 +26,7 @@
 #include <cyclic.h>
 #include <dm.h>
 #include <env.h>
+#include <fastboot.h>
 #include <g_dnl.h>
 #include <malloc.h>
 #include <time.h>
@@ -235,7 +236,7 @@ static void keys_reset(void)
 	vol_raw = -1;
 	vol_state = -1;
 	vol_armed = false;	/* a key held from before must be let go */
-	run_command("hiby armpower", 0);
+	hiby_power_arm();
 }
 
 static int vol_read(void)
@@ -405,6 +406,33 @@ static const char *fb_labels[ARRAY_SIZE(fb_menu)];
 static struct cyclic_info fb_cyclic;
 static int fb_pick;
 
+/*
+ * While a flash, erase or transfer runs: "Working...", the menu takes no
+ * keys and the LED blinks, as the vendor U-Boot did. The cyclic below
+ * keeps running during the operation (fb_mtd calls schedule() per block).
+ */
+#define LED_BLINK_MS	200
+
+static bool fb_running, fb_busy, led_lit;
+static ulong led_at;
+
+void fastboot_board_activity(bool busy)
+{
+	if (!fb_running || fb_pick >= 0 || busy == fb_busy)
+		return;
+	fb_busy = busy;
+	if (busy) {
+		draw_status("Working...", COL_BUSY);
+		led_lit = true;
+		led_at = get_timer(0);
+	} else {
+		draw_status("Ready", COL_READY);
+		/* keys pressed meanwhile do not count */
+		keys_reset();
+	}
+	hiby_led_set(true);
+}
+
 /* with fastboot running: the keys, the battery; a pick ends fastboot */
 static void fb_poll(struct cyclic_info *c)
 {
@@ -413,6 +441,14 @@ static void fb_poll(struct cyclic_info *c)
 	/* again until fastboot has ended: it clears the request on start */
 	if (fb_pick >= 0) {
 		g_dnl_trigger_detach();
+		return;
+	}
+	if (fb_busy) {
+		if (get_timer(led_at) >= LED_BLINK_MS) {
+			led_lit = !led_lit;
+			led_at = get_timer(0);
+			hiby_led_set(led_lit);
+		}
 		return;
 	}
 	pick = menu_key(keys_poll());
@@ -450,11 +486,14 @@ int do_hiby_fastboot(struct cmd_tbl *cmdtp, int flag, int argc,
 		draw_screen("FASTBOOT", sub, "Ready", COL_READY,
 			    "Or over USB: fastboot reboot. Hold power to force off.");
 		keys_reset();
-		run_command("hiby led on", 0);
+		hiby_led_set(true);
+		fb_busy = false;
+		fb_running = true;
 		cyclic_register(&fb_cyclic, fb_poll, POLL_US, "hiby-screen");
 		ret = run_command("fastboot usb 0", 0);
 		cyclic_unregister(&fb_cyclic);
-		run_command("hiby led off", 0);
+		fb_running = false;
+		hiby_led_set(false);
 
 		/* ended without a pick (USB failed): pick without fastboot */
 		if (fb_pick < 0) {

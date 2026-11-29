@@ -12,6 +12,7 @@
  */
 
 #include <fastboot.h>
+#include <cyclic.h>
 #include <fb_mtd.h>
 #include <malloc.h>
 #include <mtd.h>
@@ -63,6 +64,7 @@ static int erase_all(struct mtd_info *mtd, char *response)
 	loff_t off;
 
 	for (off = 0; off < mtd->size; off += mtd->erasesize) {
+		schedule();	/* per block: watchdog, a board's busy LED */
 		if (block_bad(mtd, off)) {
 			bad++;
 			continue;
@@ -92,6 +94,7 @@ static int write_skip_bad(struct mtd_info *mtd, const u8 *buf, u32 size,
 	int ret = 0;
 
 	while (size) {
+		schedule();	/* per block: watchdog, a board's busy LED */
 		if (off >= mtd->size) {
 			fastboot_fail("not enough good blocks", response);
 			ret = -ENOSPC;
@@ -249,6 +252,7 @@ int fastboot_mtd_read_skip_bad(struct mtd_info *mtd, u64 off, u32 size,
 	in_block = off;
 
 	while (size) {
+		schedule();	/* per block: watchdog, a board's busy LED */
 		if (block >= mtd->size)
 			return -ENOSPC;
 		if (block_bad(mtd, block)) {

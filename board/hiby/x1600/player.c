@@ -244,6 +244,26 @@ bool hiby_power_pressed(void)
 	return power_key && poll_power_key();
 }
 
+/* only a press of Power from now on counts */
+void hiby_power_arm(void)
+{
+	pwr_raw = -1;
+	pwr_state = -1;
+	pwr_counts = false;
+}
+
+/* The fastboot LED, purple (red and blue); boards without LEDs: nothing */
+void hiby_led_set(bool on)
+{
+	static const char * const labels[] = { "red", "blue" };
+	struct udevice *led;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(labels); i++)
+		if (!led_get_by_label(labels[i], &led))
+			led_set_state(led, on ? LEDST_ON : LEDST_OFF);
+}
+
 int hiby_battery_percent(void)
 {
 	return battery_percent();
@@ -334,27 +354,16 @@ static int do_hiby_bootrom(struct cmd_tbl *cmdtp, int flag, int argc,
 static int do_hiby_armpower(struct cmd_tbl *cmdtp, int flag, int argc,
 			    char *const argv[])
 {
-	pwr_raw = -1;
-	pwr_state = -1;
-	pwr_counts = false;
+	hiby_power_arm();
 	return CMD_RET_SUCCESS;
 }
 
-/* The fastboot LED, purple (red and blue); boards without LEDs: nothing */
 static int do_hiby_led(struct cmd_tbl *cmdtp, int flag, int argc,
 		       char *const argv[])
 {
-	static const char * const labels[] = { "red", "blue" };
-	enum led_state_t state;
-	struct udevice *led;
-	int i;
-
 	if (argc < 2)
 		return CMD_RET_USAGE;
-	state = strcmp(argv[1], "on") ? LEDST_OFF : LEDST_ON;
-	for (i = 0; i < ARRAY_SIZE(labels); i++)
-		if (!led_get_by_label(labels[i], &led))
-			led_set_state(led, state);
+	hiby_led_set(!strcmp(argv[1], "on"));
 	return CMD_RET_SUCCESS;
 }
 

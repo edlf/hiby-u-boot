@@ -26,6 +26,8 @@ void hiby_partitions_reload(void);
 /* player.c */
 void hiby_player_init(void);
 bool hiby_power_pressed(void);
+void hiby_power_arm(void);
+void hiby_led_set(bool on);
 int hiby_battery_percent(void);
 bool hiby_battery_charging(void);
 
