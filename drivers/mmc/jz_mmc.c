@@ -123,6 +123,7 @@ struct jz_mmc_plat {
 struct jz_mmc_priv {
 	void __iomem		*regs;
 	u32			flags;
+	u32			src_rate;	/* the MSC input clock, 0: 24 MHz */
 /* priv flags */
 #define JZ_MMC_BUS_WIDTH_MASK	0x3
 #define JZ_MMC_BUS_WIDTH_1	0x0
@@ -133,9 +134,13 @@ struct jz_mmc_priv {
 #define JZ_MMC_RESET_CLEAR	BIT(3)
 };
 
-static int jz_mmc_clock_rate(void)
+/* MSC_LPM: gate the clock when idle; X1000 family: when to drive the bus */
+#define MSC_LPM_EN		BIT(0)
+#define MSC_LPM_DRV_SEL_2	(2 << 30)	/* above 25 MHz, as Linux */
+
+static int jz_mmc_clock_rate(struct jz_mmc_priv *priv)
 {
-	return 24000000;
+	return priv->src_rate ?: 24000000;
 }
 
 #if CONFIG_IS_ENABLED(MMC_WRITE)
@@ -322,7 +327,7 @@ static int jz_mmc_send_cmd(struct mmc *mmc, struct jz_mmc_priv *priv,
 
 static int jz_mmc_set_ios(struct mmc *mmc, struct jz_mmc_priv *priv)
 {
-	u32 real_rate = jz_mmc_clock_rate();
+	u32 real_rate = jz_mmc_clock_rate(priv);
 	u8 clk_div = 0;
 
 	/* calculate clock divide */
@@ -331,6 +336,12 @@ static int jz_mmc_set_ios(struct mmc *mmc, struct jz_mmc_priv *priv)
 		clk_div++;
 	}
 	writel(clk_div & MSC_CLKRT_CLK_RATE_MASK, priv->regs + MSC_CLKRT);
+
+	/* X1000 family (here: the X1600): the bus timing for high speed */
+	if (priv->flags & JZ_MMC_RESET_CLEAR)
+		writel(real_rate > 25000000 ?
+		       MSC_LPM_DRV_SEL_2 | MSC_LPM_EN : MSC_LPM_EN,
+		       priv->regs + MSC_LPM);
 
 	/* set the bus width for the next command */
 	priv->flags &= ~JZ_MMC_BUS_WIDTH_MASK;
@@ -460,6 +471,9 @@ static int jz_mmc_of_to_plat(struct udevice *dev)
 	cfg = &plat->cfg;
 
 	cfg->name = "MSC";
+	/* what the board clocks the controller at */
+	priv->src_rate = dev_read_u32_default(dev, "clock-frequency",
+					      24000000);
 	cfg->host_caps = MMC_MODE_HS_52MHz | MMC_MODE_HS;
 
 	ret = mmc_of_parse(dev, cfg);

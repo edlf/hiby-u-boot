@@ -31,12 +31,13 @@ int board_early_init_f(void)
 
 /*
  * microSD on MSC1 (/module_driver/soc_msc.sh): PD00-PD05 (clock,
- * command, data 0-3, function 0) and a 24 MHz controller clock, which
- * jz_mmc divides from. The slot's power is a regulator (device tree).
+ * command, data 0-3, function 0) and a 50 MHz controller clock (as
+ * Linux's msc1_max_frequency), which jz_mmc divides from. The slot's
+ * power is a regulator (device tree).
  */
 #define MSC1_PORT	3		/* PD */
 #define MSC1_PINS	0x3f
-#define MSC1_RATE	24000000
+#define MSC1_RATE	50000000	/* the DTS clock-frequency */
 
 int board_early_init_r(void)
 {

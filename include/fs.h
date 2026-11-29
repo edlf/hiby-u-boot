@@ -153,6 +153,38 @@ int fs_read(const char *filename, ulong addr, loff_t offset, loff_t len,
 	    loff_t *actread);
 
 /**
+ * fs_read_keep() - Read from a file, leaving the file system open
+ *
+ * As fs_read(), without the fs_close() at its end, so that many reads after
+ * one fs_set_blk_dev() mount the file system only once. No other file system
+ * call may come in between. The caller closes with fs_close() after the
+ * last read; a read that fails has closed it already.
+ */
+int fs_read_keep(const char *filename, ulong addr, loff_t offset, loff_t len,
+		 loff_t *actread);
+
+/**
+ * fs_size_keep() - fs_size() leaving the file system open, as fs_read_keep()
+ *
+ * A file that is not there leaves it open too.
+ */
+int fs_size_keep(const char *filename, loff_t *size);
+
+struct fs_dirent;
+
+/**
+ * fs_list_keep() - Call @fn for each entry of a directory, under one mount
+ *
+ * As fs_read_keep(): between fs_set_blk_dev() and fs_close(), the file
+ * system stays open (fs_readdir() mounts it again for every entry).
+ *
+ * Return: 0, or -ve when @dirname cannot be opened as a directory
+ */
+int fs_list_keep(const char *dirname,
+		 void (*fn)(const struct fs_dirent *dent, void *ctx),
+		 void *ctx);
+
+/**
  * fs_write() - write file to the partition previously set by fs_set_blk_dev()
  *
  * Note that not all filesystem drivers support offset != 0.

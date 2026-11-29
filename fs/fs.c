@@ -709,6 +709,48 @@ int fs_read(const char *filename, ulong addr, loff_t offset, loff_t len,
 	return _fs_read(filename, addr, offset, len, 0, actread);
 }
 
+int fs_read_keep(const char *filename, ulong addr, loff_t offset, loff_t len,
+		 loff_t *actread)
+{
+	struct fstype_info *info = fs_get_info(fs_type);
+	void *buf;
+	int ret;
+
+	buf = map_sysmem(addr, len);
+	ret = info->read(filename, buf, offset, len, actread);
+	unmap_sysmem(buf);
+	if (ret)
+		fs_close();
+
+	return ret;
+}
+
+int fs_size_keep(const char *filename, loff_t *size)
+{
+	return fs_get_info(fs_type)->size(filename, size);
+}
+
+int fs_list_keep(const char *dirname,
+		 void (*fn)(const struct fs_dirent *dent, void *ctx), void *ctx)
+{
+	struct fstype_info *info = fs_get_info(fs_type);
+	struct fs_dir_stream *dirs = NULL;
+	struct fs_dirent *dent = NULL;
+	int ret;
+
+	ret = info->opendir(dirname, &dirs);
+	if (ret)
+		return ret;
+	/* the end: an error, or (exFAT) success with no entry */
+	while (!info->readdir(dirs, &dent) && dent) {
+		fn(dent, ctx);
+		dent = NULL;
+	}
+	info->closedir(dirs);
+
+	return 0;
+}
+
 int fs_write(const char *filename, ulong addr, loff_t offset, loff_t len,
 	     loff_t *actwrite)
 {

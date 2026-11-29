@@ -153,6 +153,8 @@
 /* microSD, 4-bit; card detect PB22 (low = card in) is not used */
 &mmc1 {
 	bus-width = <4>;
+	/* MSC1's input clock, as board.c sets it (Linux: 50 MHz too) */
+	clock-frequency = <50000000>;
 	vmmc-supply = <&reg_sd>;
 	cap-sd-highspeed;
 	status = "okay";

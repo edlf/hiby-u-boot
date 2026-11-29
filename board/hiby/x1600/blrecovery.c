@@ -16,6 +16,10 @@
  * the same image checks, bad blocks skipped, the 0x5800 partition table
  * kept) and read back to compare.
  *
+ * A .upt firmware package in /blrecovery or the card's root (upt.c) can
+ * be installed too: its kernel and root fs are read and checked into RAM,
+ * then written like the others and "ota" erased.
+ *
  * u-boot.bin is either a whole boot image (SPL, table, U-Boot: what
  * "fastboot flash uboot" takes) or U-Boot proper alone, which then goes at
  * 0x6800 behind the SPL and table already in flash.
@@ -27,6 +31,7 @@
  */
 
 #include <command.h>
+#include <dm/ofnode.h>
 #include <console.h>
 #include <env.h>
 #include <fastboot.h>
@@ -41,6 +46,7 @@
 #include <linux/sizes.h>
 #include <linux/string.h>
 #include "hiby.h"
+#include "upt.h"
 
 #define BLR_DIR		"/blrecovery"
 #define BLR_DEV		"mmc"
@@ -90,6 +96,22 @@ static const struct blr_choice choices[] = {
 	  { F_ROOTFS2, F_KERNEL2, F_ROOTFS, F_KERNEL, F_UBOOT }, 5 },
 };
 
+/*
+ * Room to assemble a .upt's images: both at once, so nothing is written
+ * until both are checked. Below the fastboot buffer's end, above U-Boot's
+ * load address (U-Boot has relocated to the top of RAM).
+ */
+#define UPT_ROOTFS_ADDR		0x80200000
+#define UPT_ROOTFS_MAX		0x03100000
+#define UPT_KERNEL_ADDR		(UPT_ROOTFS_ADDR + UPT_ROOTFS_MAX)
+#define UPT_KERNEL_MAX		0x00500000
+
+#define UPT_FILES		6
+#define UPT_PATH		(sizeof(BLR_DIR) + FS_DIRENT_NAME_LEN + 2)
+
+static char upts[UPT_FILES][UPT_PATH];
+static int n_upts;
+
 /* --- the card ---------------------------------------------------------- */
 
 static int blr_set_dev(void)
@@ -97,26 +119,43 @@ static int blr_set_dev(void)
 	return fs_set_blk_dev(BLR_DEV, BLR_PART, FS_TYPE_ANY);
 }
 
-/* NULL when the card has the folder, else what is wrong (for the screen) */
+/* a directory entry: a *.upt in folder @ctx ("" the root) goes to upts[] */
+static void blr_add_upt(const struct fs_dirent *ent, void *ctx)
+{
+	int len = strlen(ent->name);
+
+	/* not the "._name" files macOS leaves behind */
+	if (n_upts >= UPT_FILES || ent->type != FS_DT_REG || len < 5 ||
+	    ent->name[0] == '.' || strcasecmp(ent->name + len - 4, ".upt"))
+		return;
+	snprintf(upts[n_upts++], UPT_PATH, "%s/%s", (char *)ctx, ent->name);
+}
+
+/*
+ * NULL when the card was read (files[] and upts[] say what it has), else
+ * what is wrong, for the screen
+ */
 static const char *blr_scan(void)
 {
-	struct fs_dir_stream *dir;
 	char path[64];
+	bool has_dir;
 	int i;
 
 	if (run_command("mmc rescan", 0) || blr_set_dev())
 		return "No microSD card";
-	dir = fs_opendir(BLR_DIR);
-	if (!dir)
-		return "No /blrecovery";
-	fs_closedir(dir);
 
+	/* all under this one mount: each remount costs on a slow card */
+	n_upts = 0;
+	has_dir = !fs_list_keep(BLR_DIR, blr_add_upt, BLR_DIR);
 	for (i = 0; i < F_COUNT; i++) {
 		snprintf(path, sizeof(path), BLR_DIR "/%s", files[i].file);
-		files[i].found = !blr_set_dev() &&
-				 !fs_size(path, &files[i].size) &&
+		files[i].found = has_dir &&
+				 !fs_size_keep(path, &files[i].size) &&
 				 files[i].size > 0;
 	}
+	fs_list_keep("/", blr_add_upt, "");
+	fs_close();
+
 	return NULL;
 }
 
@@ -351,10 +390,174 @@ static void blr_run(const struct blr_choice *c)
 	hiby_screen_menu("RESTORE", c->title, ret ? "FAILED" : "Done", ok, 1);
 }
 
+/* --- firmware packages ------------------------------------------------- */
+
+/*
+ * The card stays mounted over a package's many reads (a directory and some
+ * 90 chunks): mounted at the first, closed by upt_fs_done()
+ */
+static bool upt_mounted;
+
+static int upt_fs_read(void *ctx, u64 off, u32 len, void *buf)
+{
+	loff_t got = 0;
+	int ret;
+
+	if (!upt_mounted) {
+		ret = blr_set_dev();
+		if (ret)
+			return -EIO;
+		upt_mounted = true;
+	}
+	ret = fs_read_keep(ctx, map_to_sysmem(buf), off, len, &got);
+	if (ret) {
+		upt_mounted = false;	/* closed by the failed read */
+		return ret;
+	}
+	return got == len ? 0 : -EIO;
+}
+
+static void upt_fs_done(void)
+{
+	if (upt_mounted)
+		fs_close();
+	upt_mounted = false;
+}
+
+/*
+ * The package must say it is for this player. HiBy's own R3 Pro II
+ * package says nothing, so one without ota_compatibility.in is taken only
+ * there (the R1's packages have it).
+ */
+static bool upt_for_us(const struct upt *u)
+{
+	bool r3 = of_machine_is_compatible("hiby,r3proii");
+	const char *want = r3 ? "hiby_r3proii_" : "hiby_r1_";
+
+	if (!u->compat[0])
+		return r3;
+	return !strncmp(u->compat, want, strlen(want));
+}
+
+/* both images read and checked into RAM: NULL, or the problem */
+static const char *upt_fetch(struct upt *u, const char *name)
+{
+	u64 root_part, kernel_part;
+	int ret;
+
+	if (!upt_for_us(u)) {
+		printf("%s: for \"%s\", not this player\n", name, u->compat);
+		return "Wrong player";
+	}
+	if (blr_part_size("rootfs", &root_part) ||
+	    blr_part_size("kernel", &kernel_part))
+		return "No partition";
+	if (u->rootfs.size > min_t(u64, root_part, UPT_ROOTFS_MAX) ||
+	    u->kernel.size > min_t(u64, kernel_part, UPT_KERNEL_MAX))
+		return "Image too large";
+
+	hiby_screen_message("INSTALL", name, "Reading kernel");
+	ret = upt_load(u, &u->kernel, map_sysmem(UPT_KERNEL_ADDR, 0),
+		       UPT_KERNEL_MAX);
+	if (!ret) {
+		hiby_screen_message("INSTALL", name, "Reading rootfs");
+		ret = upt_load(u, &u->rootfs, map_sysmem(UPT_ROOTFS_ADDR, 0),
+			       UPT_ROOTFS_MAX);
+	}
+	if (ret)
+		return ret == -EBADMSG ? "Checksum error" : "Bad .upt file";
+	if (u->rootfs.size < 4 ||
+	    *(u32 *)map_sysmem(UPT_ROOTFS_ADDR, 4) != SQUASHFS_MAGIC)
+		return "Bad .upt file";
+	return NULL;
+}
+
+static int upt_flash(const char *part, ulong addr, u32 size, const char *name)
+{
+	char response[FASTBOOT_RESPONSE_LEN] = "";
+	u8 *buf = map_sysmem(addr, size);
+	char line[24];
+
+	snprintf(line, sizeof(line), "Writing %s", part);
+	hiby_screen_message("INSTALL", name, line);
+	fastboot_mtd_flash_write(part, buf, size, response);
+	if (strncmp(response, "OKAY", 4)) {
+		printf("%s: %s\n", part,
+		       response[0] ? response + 4 : "write failed");
+		return -EIO;
+	}
+	snprintf(line, sizeof(line), "Checking %s", part);
+	hiby_screen_message("INSTALL", name, line);
+	return blr_verify(part, buf, size);
+}
+
+/*
+ * Install @path's kernel and root fs: checked, confirmed, written (root fs
+ * first), then "ota" erased so that the next boot is the new system's, as
+ * flash_system.sh does. The recovery and the user data stay.
+ */
+static void blr_install(const char *path)
+{
+	static const char *const confirm[] = { "Yes, install", "No" };
+	static const char *const ok[] = { "OK" };
+	char response[FASTBOOT_RESPONSE_LEN] = "";
+	const char *name = strrchr(path, '/') + 1, *problem;
+	struct upt u;
+	int ret;
+
+	hiby_screen_quiet(true);
+	hiby_screen_message("INSTALL", name, "Reading .upt");
+	ret = upt_open(&u, upt_fs_read, (void *)path);
+	problem = ret ? "Bad .upt file" : upt_fetch(&u, name);
+	upt_fs_done();
+	hiby_screen_quiet(false);
+	if (!ret)
+		upt_close(&u);
+	if (problem) {
+		hiby_screen_menu("INSTALL", name, problem, ok, 1);
+		return;
+	}
+
+	if (hiby_screen_menu("INSTALL", name,
+			     u.compat[0] ? "Install it?" : "No model info!",
+			     confirm, ARRAY_SIZE(confirm)) != 0)
+		return;
+
+	hiby_screen_quiet(true);
+	printf("Installing %s\n", path);
+	ret = upt_flash("rootfs", UPT_ROOTFS_ADDR, u.rootfs.size, name);
+	if (!ret)
+		ret = upt_flash("kernel", UPT_KERNEL_ADDR, u.kernel.size,
+				name);
+	if (!ret) {
+		fastboot_mtd_erase("ota", response);
+		if (strncmp(response, "OKAY", 4))
+			ret = -EIO;
+	}
+	printf("%s: %s (%d)\n", path, ret ? "FAILED" : "installed", ret);
+	hiby_screen_quiet(false);
+	hiby_screen_menu("INSTALL", name, ret ? "FAILED" : "Done", ok, 1);
+}
+
+/* the packages found, to pick one */
+static void blr_pick_upt(void)
+{
+	const char *titles[UPT_FILES + 1];
+	int i, pick;
+
+	for (i = 0; i < n_upts; i++)
+		titles[i] = strrchr(upts[i], '/') + 1;
+	titles[n_upts] = "Back";
+	pick = hiby_screen_menu("INSTALL", "firmware", NULL, titles,
+				n_upts + 1);
+	if (pick >= 0 && pick < n_upts)
+		blr_install(upts[pick]);
+}
+
 int do_hiby_blrecovery(struct cmd_tbl *cmdtp, int flag, int argc,
 		       char *const argv[])
 {
-	const char *titles[ARRAY_SIZE(choices) + 1];
+	const char *titles[ARRAY_SIZE(choices) + 2];
 	int map[ARRAY_SIZE(choices)];
 	const char *problem;
 	int i, n = 0, pick;
@@ -375,17 +578,25 @@ int do_hiby_blrecovery(struct cmd_tbl *cmdtp, int flag, int argc,
 		titles[n] = choices[i].title;
 		map[n++] = i;
 	}
-	if (!n) {
-		/* none of: u-boot.bin, kernel(2).bin with rootfs(2).squashfs */
+	if (!n && !n_upts) {
+		/*
+		 * none of: u-boot.bin, kernel(2).bin with rootfs(2).squashfs
+		 * in /blrecovery, or a .upt there or in the root
+		 */
 		blr_problem("No images found");
 		return CMD_RET_SUCCESS;
 	}
 
-	titles[n] = "Back";
+	i = n;
+	if (n_upts)
+		titles[i++] = "Install .upt";
+	titles[i] = "Back";
 	pick = hiby_screen_menu("RESTORE", "from microSD", NULL, titles,
-				n + 1);
+				i + 1);
 	if (pick >= 0 && pick < n)
 		blr_run(&choices[map[pick]]);
+	else if (n_upts && pick == n)
+		blr_pick_upt();
 	return CMD_RET_SUCCESS;
 }
 
