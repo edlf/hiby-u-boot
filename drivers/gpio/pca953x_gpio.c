@@ -28,6 +28,7 @@
 #include <dm/device_compat.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <linux/bitops.h>
+#include <linux/delay.h>
 
 #define PCA953X_INPUT           0
 #define PCA953X_OUTPUT          1
@@ -43,6 +44,8 @@
 #define PCA_INT                 0x0100
 #define PCA_PCAL		BIT(9)
 #define PCA_LATCH_INT		(PCA_PCAL | PCA_INT)
+/* A set direction bit makes the pin an output (Awinic AW95016) */
+#define PCA_DIR_INVERTED	BIT(10)
 #define PCA953X_TYPE            0x1000
 #define PCA957X_TYPE            0x2000
 #define PCA_TYPE_MASK           0xF000
@@ -89,6 +92,7 @@ static const struct pca95xx_reg pca957x_regs = {
  * @reg_output: array to hold the value of output registers
  * @reg_direction: array to hold the value of direction registers
  * @regs: struct to hold the registers addresses
+ * @dir_inverted: a set direction bit means output, not input
  */
 struct pca953x_info {
 	struct udevice *dev;
@@ -100,6 +104,7 @@ struct pca953x_info {
 	u8 reg_output[MAX_BANK];
 	u8 reg_direction[MAX_BANK];
 	const struct pca95xx_reg *regs;
+	bool dir_inverted;
 };
 
 static int pca953x_write_single(struct udevice *dev, int reg, u8 val,
@@ -194,8 +199,8 @@ static int pca953x_is_output(struct udevice *dev, int offset)
 	int bank = offset / BANK_SZ;
 	int off = offset % BANK_SZ;
 
-	/*0: output; 1: input */
-	return !(info->reg_direction[bank] & (1 << off));
+	/* 0: output; 1: input, or the other way round if inverted */
+	return !(info->reg_direction[bank] & (1 << off)) != info->dir_inverted;
 }
 
 static int pca953x_get_value(struct udevice *dev, uint offset)
@@ -243,7 +248,7 @@ static int pca953x_set_direction(struct udevice *dev, uint offset, int dir)
 	u8 val;
 	int ret;
 
-	if (dir == PCA953X_DIRECTION_IN)
+	if ((dir == PCA953X_DIRECTION_IN) != info->dir_inverted)
 		val = info->reg_direction[bank] | (1 << off);
 	else
 		val = info->reg_direction[bank] & ~(1 << off);
@@ -310,6 +315,7 @@ static int pca953x_probe(struct udevice *dev)
 	int size;
 	const u8 *tmp;
 	u8 val[MAX_BANK];
+	struct gpio_desc reset;
 
 	addr = dev_read_addr(dev);
 	if (addr == FDT_ADDR_T_NONE)
@@ -317,7 +323,16 @@ static int pca953x_probe(struct udevice *dev)
 
 	info->addr = addr;
 
+	/* Released, and left so: the pins keep their state across reboots */
+	ret = gpio_request_by_name(dev, "reset-gpios", 0, &reset,
+				   GPIOD_IS_OUT);
+	if (!ret)
+		udelay(1000);
+	else if (ret != -ENOENT)
+		return ret;
+
 	driver_data = dev_get_driver_data(dev);
+	info->dir_inverted = driver_data & PCA_DIR_INVERTED;
 
 	info->gpio_count = driver_data & PCA_GPIO_MASK;
 	if (info->gpio_count > MAX_BANK * BANK_SZ) {
@@ -412,6 +427,9 @@ static const struct udevice_id pca953x_ids[] = {
 	{ .compatible = "onsemi,pca9654", .data = OF_953X(8, PCA_INT), },
 
 	{ .compatible = "exar,xra1202", .data = OF_953X(8, 0), },
+
+	{ .compatible = "awinic,aw95016",
+	  .data = OF_953X(16, PCA_INT | PCA_DIR_INVERTED), },
 	{ }
 };
 

@@ -65,7 +65,7 @@
 
 	/*
 	 * The AXP2101's I2C0 on PB30 (SCL) and PB31 (SDA), bit-banged; the
-	 * CW2015 gauge and the MP2731 charger are on it too.
+	 * CW2015 gauge, the MP2731 charger and the AW95016 are on it too.
 	 */
 	i2c-pmu {
 		compatible = "i2c-gpio";
@@ -94,9 +94,25 @@
 				};
 			};
 		};
+
+		/*
+		 * AW95016 GPIO expander: the stock "port F" (PF00-PF15,
+		 * gpio_aw95016_add.sh); the X1600 itself has only ports
+		 * A-D. Reset PA09; the interrupt on PA08 is not used.
+		 */
+		gpf: gpio@20 {
+			compatible = "awinic,aw95016";
+			reg = <0x20>;
+			gpio-controller;
+			#gpio-cells = <2>;
+			reset-gpios = <&gpa 9 GPIO_ACTIVE_LOW>;
+		};
 	};
 
-	/* microSD power: PF14, high = on (/module_driver/soc_msc.sh) */
+	/*
+	 * microSD power: PF14 of the expander, high = on
+	 * (/module_driver/soc_msc.sh)
+	 */
 	reg_sd: regulator-sd {
 		compatible = "regulator-fixed";
 		regulator-name = "sd-vcc";
@@ -166,16 +182,6 @@
 
 &usb_phy {
 	status = "okay";
-};
-
-/* port F: the SD power */
-&pinctrl {
-	gpf: gpio@5 {
-		compatible = "ingenic,x1600-gpio";
-		reg = <5>;
-		gpio-controller;
-		#gpio-cells = <2>;
-	};
 };
 
 &pwm {
