@@ -5,21 +5,23 @@
  * The vendor SPL's decision (U-Boot 2013.07 SDK as HiBy builds it:
  * common/spl/spl_sfc_nand_v2.c spl_sfc_nand_os_ota_load(), spl_ota_check(),
  * board/ingenic/hiby_x1600/adc_key.c, include/configs/hiby_x1600_common.h
- * and hiby_r1.h), in the same order and with the same priorities:
+ * and hiby_r1.h), in the same order and with the same priorities, but for
+ * the keys: Volume down starts U-Boot (fastboot) in place of Play/Pause,
+ * which these players do not read at power-on, and there is no key that
+ * forces the normal kernel:
  *
  *  1. the "ota" record: page 0 blank, "ota:kernel" or "ota:kernel2"
  *     (kernel2); page 1 blank or "ota:fastboot" (U-Boot). Anything else,
  *     an uncorrectable ECC error included, erases the block (a block
  *     marked bad is left alone and ignored);
- *  2. the key ladder, sampled once: Volume down forces the normal kernel
- *     over everything below;
- *  3. CPM scratchpad low half 0x0666 ("reboot bootloader"): cleared, then
+ *  2. CPM scratchpad low half 0x0666 ("reboot bootloader"): cleared, then
  *     U-Boot;
- *  4. U-Boot when asked for by 1 or 3, or with Play/Pause held;
- *  5. scratchpad low half 0x1a1a ("reboot recovery"): cleared, then
+ *  3. U-Boot when asked for by 1 or 2, or with Volume down held (the key
+ *     ladder is sampled once);
+ *  4. scratchpad low half 0x1a1a ("reboot recovery"): cleared, then
  *     kernel2 once;
- *  6. Volume up: kernel2;
- *  7. the kernel's uImage loaded to its address and started with the
+ *  5. Volume up: kernel2;
+ *  6. the kernel's uImage loaded to its address and started with the
  *     SDK's command line ("mem=" from the DDR size).
  *
  * Where the vendor SPL hung or jumped into garbage (no partition table,
@@ -67,7 +69,7 @@
 
 static char cmdline[sizeof(BOOTARGS2) + 16];
 
-/* --- the key ladder: adc_key_mv() and the three hooks ------------------ */
+/* --- the key ladder: adc_key_mv() and the two hooks -------------------- */
 
 static int key_mv = -2;		/* -2: not sampled yet */
 
@@ -96,14 +98,7 @@ static int key_kernel2(void)
 		      CONFIG_HIBY_SPL_KEY_RECOVERY_MAX_MV);
 }
 
-/* spl_board_boot_normal(): Volume down */
-static int key_normal(void)
-{
-	return key_in(CONFIG_HIBY_SPL_KEY_NORMAL_MIN_MV,
-		      CONFIG_HIBY_SPL_KEY_NORMAL_MAX_MV);
-}
-
-/* spl_board_boot_uboot(): Play/Pause */
+/* spl_board_boot_uboot(): Volume down */
 static int key_uboot(void)
 {
 	return key_in(CONFIG_HIBY_SPL_KEY_FASTBOOT_MIN_MV,
@@ -254,7 +249,7 @@ void __noreturn x1600_spl_board_boot(void)
 	struct x1600_spl_part uboot, ota, kernel;
 	const struct x1600_spl_part *uboot_p = NULL;
 	const char *kernel_name = OS_NAME;
-	int is_kernel2 = 0, want_uboot = 0, force_normal;
+	int is_kernel2 = 0, want_uboot = 0;
 	u32 scrpad;
 	ulong ep;
 
@@ -274,11 +269,6 @@ void __noreturn x1600_spl_board_boot(void)
 		want_uboot = uboot_req;
 	}
 
-	/* one-shot signatures below are still cleared, just not acted on */
-	force_normal = key_normal();
-	if (force_normal)
-		x1600_spl_puts("SPL: normal boot forced\n");
-
 	/* "fastboot reboot bootloader": U-Boot, once */
 	scrpad = x1600_spl_scratchpad_get();
 	if ((scrpad & 0xffff) == X1600_SCRPAD_FASTBOOT) {
@@ -286,28 +276,21 @@ void __noreturn x1600_spl_board_boot(void)
 		want_uboot = 1;
 	}
 
-	if (!force_normal && (want_uboot || key_uboot()))
+	if (want_uboot || key_uboot())
 		x1600_spl_start_uboot(uboot_p);
 
 	/* "fastboot reboot recovery", "Boot the recovery": kernel2, once */
 	scrpad = x1600_spl_scratchpad_get();
 	if ((scrpad & 0xffff) == X1600_SCRPAD_RECOVERY) {
 		x1600_spl_scratchpad_set(scrpad & ~0xffff);
-		if (!force_normal) {
-			x1600_spl_puts("SPL: recovery requested\n");
-			is_kernel2 = 1;
-			kernel_name = OS_NAME2;
-		}
-	}
-
-	if (!force_normal && key_kernel2()) {
+		x1600_spl_puts("SPL: recovery requested\n");
 		is_kernel2 = 1;
 		kernel_name = OS_NAME2;
 	}
 
-	if (force_normal) {		/* also over an "ota:kernel2" record */
-		is_kernel2 = 0;
-		kernel_name = OS_NAME;
+	if (key_kernel2()) {
+		is_kernel2 = 1;
+		kernel_name = OS_NAME2;
 	}
 
 	/* the table is still at CONFIG_TEXT_BASE: nothing was loaded yet */

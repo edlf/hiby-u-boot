@@ -24,8 +24,8 @@
 	 * half way to its neighbours.
 	 *
 	 * The codes are the keyboard keys U-Boot sees (button-kbd), for
-	 * bootmenu: Volume up/down move, Power selects. Play/Pause, held to
-	 * get here, has no key of its own.
+	 * bootmenu: Volume up/down move, Power selects. Volume down, held at
+	 * power-on, is also what gets here; Play/Pause has no key of its own.
 	 */
 	adc-keys {
 		compatible = "adc-keys";
