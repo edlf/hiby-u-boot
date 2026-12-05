@@ -62,6 +62,7 @@ static void run_acmd(char *, char *);
 static void fetch(char *, char *);
 static void oem_partitions(char *, char *);
 static void oem_bootrom(char *, char *);
+static void oem_allow_table_update(char *, char *);
 #if CONFIG_IS_ENABLED(FASTBOOT_CMD_FLASHING)
 static void flashing_lock(char *, char *);
 static void flashing_unlock(char *, char *);
@@ -227,6 +228,11 @@ static const struct fastboot_command commands[FASTBOOT_COMMAND_COUNT] = {
 		.command = "oem bootrom",
 		.dispatch = CONFIG_IS_ENABLED(FASTBOOT_OEM_BOOTROM,
 					      (oem_bootrom), (NULL))
+	},
+	[FASTBOOT_COMMAND_OEM_ALLOW_TABLE_UPDATE] = {
+		.command = "oem allow-table-update",
+		.dispatch = CONFIG_IS_ENABLED(FASTBOOT_FLASH_MTD,
+					      (oem_allow_table_update), (NULL))
 	},
 };
 #endif
@@ -707,6 +713,17 @@ static void __maybe_unused oem_bootrom(char *cmd_parameter, char *response)
 	if (fastboot_set_reboot_flag(FASTBOOT_REBOOT_REASON_BOOTROM))
 		fastboot_fail("Cannot set the boot ROM flag", response);
 	else
+		fastboot_okay(NULL, response);
+}
+
+/*
+ * oem allow-table-update - the next flash may change the partition table
+ * (the board's fastboot_mtd_allow_table_update())
+ */
+static void __maybe_unused oem_allow_table_update(char *cmd_parameter,
+						  char *response)
+{
+	if (!fastboot_mtd_allow_table_update(response))
 		fastboot_okay(NULL, response);
 }
 

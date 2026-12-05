@@ -25,6 +25,12 @@ __weak int fastboot_mtd_check_image(struct mtd_info *mtd, void *buf,
 	return 0;
 }
 
+__weak int fastboot_mtd_allow_table_update(char *response)
+{
+	fastboot_fail("no partition table to update on this board", response);
+	return -ENOSYS;
+}
+
 __weak int fastboot_mtd_check_erase(struct mtd_info *mtd, char *response)
 {
 	return 0;

@@ -14,7 +14,8 @@
  * both of those, and with all five files everything. After a confirmation each
  * file is written through fastboot's own path (fastboot_mtd_flash_write():
  * the same image checks, bad blocks skipped, the 0x5800 partition table
- * kept) and read back to compare.
+ * kept, or the image's if it lays the partitions out the same) and read
+ * back to compare.
  *
  * A .upt firmware package in /blrecovery or the card's root (upt.c) can
  * be installed too: its kernel and root fs are read and checked into RAM,

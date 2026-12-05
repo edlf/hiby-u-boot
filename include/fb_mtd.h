@@ -38,6 +38,17 @@ int fastboot_mtd_check_image(struct mtd_info *mtd, void *buf, u32 *size,
 			     char *response);
 
 /**
+ * fastboot_mtd_allow_table_update() - "oem allow-table-update"
+ *
+ * Lets the next image checked by fastboot_mtd_check_image() change the
+ * board's partition table, which the board otherwise refuses. The default
+ * has no table to guard and fails.
+ *
+ * Return: 0 when set, -ve otherwise (and @response filled in)
+ */
+int fastboot_mtd_allow_table_update(char *response);
+
+/**
  * fastboot_mtd_check_erase() - Board check before a partition is erased
  *
  * Return: 0 to erase it, -ve to refuse it (with @response filled in)

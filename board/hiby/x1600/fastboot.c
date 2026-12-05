@@ -9,7 +9,10 @@
  *    be the uImage the SPL boots, "uboot" an SPI NAND boot image with a
  *    valid SPL; "uboot" cannot be erased;
  *  - a "uboot" image keeps the burner partition table at 0x5800: its
- *    own when it has one, otherwise the one in flash;
+ *    own when it has one, otherwise the one in flash; its own is refused
+ *    unless it lays the partitions out as the one in flash does (only a
+ *    "rootfs"/"rootfs2" name may differ), or flash has no valid table,
+ *    or "oem allow-table-update" came first (for that one image only);
  *  - "reboot bootloader" and "reboot recovery" leave the SPL's scratchpad
  *    signatures;
  *  - an "ota:fastboot" request (page 1 of "ota") is cleared at start, so
@@ -126,14 +129,59 @@ static bool table_valid(const u8 *t, u32 boot_len)
 	return boot && kernel;
 }
 
+/*
+ * An image's table may replace the one in flash only when it lays the
+ * partitions out the same: the same count, and per entry the same offset,
+ * size, flags and manager. Names must match too, except "rootfs" where
+ * the other has "rootfs2" (the R1's firmware 2.0 wrote its recovery root
+ * fs as a second "rootfs").
+ */
+/* "oem allow-table-update": the next image's table may differ */
+static bool allow_table_update;
+
+static bool tables_match(const u8 *img, const u8 *flash)
+{
+	int n = le32(img + 4), i;
+
+	if (le32(flash + 4) != n) {
+		printf("fastboot: the image's table has %d partitions, the player's %u\n",
+		       n, le32(flash + 4));
+		return false;
+	}
+	for (i = 0; i < n; i++) {
+		const u8 *a = img + PT_HDR + i * PT_ENTRY;
+		const u8 *b = flash + PT_HDR + i * PT_ENTRY;
+		const char *an = (const char *)a, *bn = (const char *)b;
+
+		if (memcmp(a + 32, b + 32, PT_ENTRY - 32)) {
+			printf("fastboot: partition %d (%.32s): image 0x%x+0x%x, player 0x%x+0x%x (or other flags)\n",
+			       i, bn, le32(a + 36), le32(a + 32),
+			       le32(b + 36), le32(b + 32));
+			return false;
+		}
+		if (strncmp(an, bn, 32) &&
+		    !((!strcmp(an, "rootfs2") && !strcmp(bn, "rootfs")) ||
+		      (!strcmp(an, "rootfs") && !strcmp(bn, "rootfs2")))) {
+			printf("fastboot: partition %d is \"%.32s\" in the image, \"%.32s\" on the player\n",
+			       i, an, bn);
+			return false;
+		}
+	}
+	return true;
+}
+
 static int prepare_uboot(struct mtd_info *mtd, u8 *buf, u32 *len,
 			 char *response)
 {
 	const u32 end = PART_TABLE_OFF + PART_TABLE_SIZE;
 	u8 *img = buf + PART_TABLE_OFF;
+	u8 flash[PART_TABLE_SIZE];
+	/* the override covers the next uboot image only, whatever it holds */
+	bool allow = allow_table_update;
 	size_t retlen;
 	int ret;
 
+	allow_table_update = false;
 	if (check_spl(buf, *len, response))
 		return -EINVAL;
 
@@ -146,6 +194,19 @@ static int prepare_uboot(struct mtd_info *mtd, u8 *buf, u32 *len,
 	if (!table_blank(img)) {
 		if (!table_valid(img, *len)) {
 			fastboot_fail("the image's partition table is not valid",
+				      response);
+			return -EINVAL;
+		}
+		/* it must lay the partitions out as the player's does */
+		if (allow) {
+			printf("fastboot: partition table update allowed\n");
+		} else if ((ret = mtd_read(mtd, PART_TABLE_OFF, PART_TABLE_SIZE,
+					   &retlen, flash)) && ret != -EUCLEAN) {
+			printf("fastboot: cannot read the partition table in flash to compare with\n");
+		} else if (!table_valid(flash, *len)) {
+			printf("fastboot: no valid partition table in flash to compare with\n");
+		} else if (!tables_match(img, flash)) {
+			fastboot_fail("table differs from the player's (oem allow-table-update)",
 				      response);
 			return -EINVAL;
 		}
@@ -227,6 +288,13 @@ int fastboot_mtd_check_image(struct mtd_info *mtd, void *buf, u32 *size,
 		return prepare_uboot(mtd, buf, size, response);
 	if (!strcmp(mtd->name, "kernel") || !strcmp(mtd->name, "kernel2"))
 		return check_kernel(buf, *size, response);
+	return 0;
+}
+
+int fastboot_mtd_allow_table_update(char *response)
+{
+	allow_table_update = true;
+	printf("fastboot: the next uboot image may change the partition table\n");
 	return 0;
 }
 
