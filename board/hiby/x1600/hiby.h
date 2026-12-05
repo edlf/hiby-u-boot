@@ -16,6 +16,12 @@ void hiby_clear_ota_request(void);
 struct cmd_tbl;
 int do_hiby_blrecovery(struct cmd_tbl *cmdtp, int flag, int argc,
 		       char *const argv[]);
+/* blrecovery.c: "hiby blinstall" */
+int do_hiby_blinstall(struct cmd_tbl *cmdtp, int flag, int argc,
+		      char *const argv[]);
+/* screen.c: "hiby advanced" */
+int do_hiby_advanced(struct cmd_tbl *cmdtp, int flag, int argc,
+		     char *const argv[]);
 /* blrecovery.c: "hiby factoryreset" */
 int do_hiby_factoryreset(struct cmd_tbl *cmdtp, int flag, int argc,
 			 char *const argv[]);

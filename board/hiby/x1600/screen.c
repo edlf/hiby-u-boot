@@ -12,7 +12,8 @@
  * "hiby fastboot" shows it with fastboot running underneath (the keys
  * polled by a cyclic, so a pick ends fastboot), then runs what was
  * picked and starts again. hiby_screen_menu() shows the same kind of
- * screen without fastboot, for the restore and factory reset choices.
+ * screen without fastboot: "Advanced" (restore from microSD, install a
+ * .upt from microSD, factory reset, the boot ROM) and their choices.
  *
  * While the screen is up the console is the UART only, so fastboot's
  * messages do not land on it; the console text elsewhere (progress, the
@@ -34,6 +35,7 @@
 #include <video_console.h>
 #include <video_font_data.h>
 #include <video_font_8x16.h>
+#include <version.h>
 #include <linux/delay.h>
 #include <linux/string.h>
 #include "hiby.h"
@@ -393,9 +395,7 @@ static const struct {
 } fb_menu[] = {
 	{ "Boot system",	  "Booting...",	     "reset" },
 	{ "Boot recovery",	  "Booting...",	     "hiby recovery" },
-	{ "Restore from microSD", "Stopping...",     "hiby blrecovery" },
-	{ "Factory reset",	  "Stopping...",     "hiby factoryreset" },
-	{ "Reboot to boot ROM",	  "Rebooting...",    "hiby bootrom" },
+	{ "Advanced",		  "Stopping...",     "hiby advanced" },
 	{ "Power off",		  "Powering off...", "hiby poweroff" },
 #if IS_ENABLED(CONFIG_USB_GADGET_DWC2_OTG_TRACE)
 	{ "Test: USB trace",	  "Stopping...",     "hiby usbtrace" },
@@ -403,6 +403,41 @@ static const struct {
 };
 
 static const char *fb_labels[ARRAY_SIZE(fb_menu)];
+
+/* "Advanced": what is rarely needed, or erases or replaces a lot */
+static const struct {
+	const char *label;
+	const char *doing;
+	const char *cmd;	/* NULL: back to fastboot */
+} adv_menu[] = {
+	{ "Restore from microSD",	NULL,		"hiby blrecovery" },
+	{ "Install .upt from microSD",	NULL,		"hiby blinstall" },
+	{ "Factory reset",		NULL,		"hiby factoryreset" },
+	{ "Reboot to boot ROM",		"Rebooting...",	"hiby bootrom" },
+	{ "Back",			NULL,		NULL },
+};
+
+/* "hiby advanced": the Advanced menu; one pick, then back to the caller */
+int do_hiby_advanced(struct cmd_tbl *cmdtp, int flag, int argc,
+		     char *const argv[])
+{
+	const char *labels[ARRAY_SIZE(adv_menu)];
+	int i, pick;
+
+	for (i = 0; i < ARRAY_SIZE(adv_menu); i++)
+		labels[i] = adv_menu[i].label;
+	pick = hiby_screen_menu("ADVANCED", NULL, NULL, labels,
+				ARRAY_SIZE(labels));
+	if (pick < 0)
+		return CMD_RET_FAILURE;
+	if (!adv_menu[pick].cmd)
+		return CMD_RET_SUCCESS;
+	if (adv_menu[pick].doing)
+		hiby_screen_message("ADVANCED", adv_menu[pick].label,
+				    adv_menu[pick].doing);
+	run_command(adv_menu[pick].cmd, 0);
+	return CMD_RET_SUCCESS;
+}
 static struct cyclic_info fb_cyclic;
 static int fb_pick;
 
@@ -462,6 +497,14 @@ static void fb_poll(struct cyclic_info *c)
 		draw_battery(false);
 }
 
+/* the U-Boot commit, short: what follows "-g" in the version, if any */
+static const char *build_hash(void)
+{
+	const char *g = strstr(PLAIN_VERSION, "-g");
+
+	return g ? g + 2 : PLAIN_VERSION;
+}
+
 int do_hiby_fastboot(struct cmd_tbl *cmdtp, int flag, int argc,
 		     char *const argv[])
 {
@@ -484,7 +527,7 @@ int do_hiby_fastboot(struct cmd_tbl *cmdtp, int flag, int argc,
 
 		console_to_uart();
 		draw_screen("FASTBOOT", sub, "Ready", COL_READY,
-			    "Or over USB: fastboot reboot. Hold power to force off.");
+			    build_hash());
 		keys_reset();
 		hiby_led_set(true);
 		fb_busy = false;

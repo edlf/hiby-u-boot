@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
- * HiBy X1600 players: restore the flash from a microSD card, and a
- * factory reset
+ * HiBy X1600 players: restore the flash from a microSD card, install a
+ * .upt firmware package from it, and a factory reset
  *
- * "hiby blrecovery", the menu's "Recovery from microSD": the card's
+ * "hiby blrecovery", Advanced > "Restore from microSD": the card's
  * /blrecovery folder may hold
  *
  *   u-boot.bin                         -> "uboot"
@@ -17,9 +17,10 @@
  * kept, or the image's if it lays the partitions out the same) and read
  * back to compare.
  *
- * A .upt firmware package in /blrecovery or the card's root (upt.c) can
- * be installed too: its kernel and root fs are read and checked into RAM,
- * then written like the others and "ota" erased.
+ * "hiby blinstall", Advanced > "Install .upt from microSD": a .upt
+ * firmware package in the card's root (upt.c), picked from
+ * a list: its kernel and root fs are read and checked into RAM, then
+ * written like the others and "ota" erased.
  *
  * u-boot.bin is either a whole boot image (SPL, table, U-Boot: what
  * "fastboot flash uboot" takes) or U-Boot proper alone, which then goes at
@@ -108,7 +109,7 @@ static const struct blr_choice choices[] = {
 #define UPT_KERNEL_MAX		0x00500000
 
 #define UPT_FILES		6
-#define UPT_PATH		(sizeof(BLR_DIR) + FS_DIRENT_NAME_LEN + 2)
+#define UPT_PATH		(FS_DIRENT_NAME_LEN + 2)
 
 static char upts[UPT_FILES][UPT_PATH];
 static int n_upts;
@@ -120,13 +121,16 @@ static int blr_set_dev(void)
 	return fs_set_blk_dev(BLR_DEV, BLR_PART, FS_TYPE_ANY);
 }
 
-/* a directory entry: a *.upt in folder @ctx ("" the root) goes to upts[] */
+/*
+ * a directory entry: a *.upt in folder @ctx ("" the root) goes to upts[];
+ * with no @ctx (/blrecovery, listed only to see it is there) none does
+ */
 static void blr_add_upt(const struct fs_dirent *ent, void *ctx)
 {
 	int len = strlen(ent->name);
 
 	/* not the "._name" files macOS leaves behind */
-	if (n_upts >= UPT_FILES || ent->type != FS_DT_REG || len < 5 ||
+	if (!ctx || n_upts >= UPT_FILES || ent->type != FS_DT_REG || len < 5 ||
 	    ent->name[0] == '.' || strcasecmp(ent->name + len - 4, ".upt"))
 		return;
 	snprintf(upts[n_upts++], UPT_PATH, "%s/%s", (char *)ctx, ent->name);
@@ -147,7 +151,7 @@ static const char *blr_scan(void)
 
 	/* all under this one mount: each remount costs on a slow card */
 	n_upts = 0;
-	has_dir = !fs_list_keep(BLR_DIR, blr_add_upt, BLR_DIR);
+	has_dir = !fs_list_keep(BLR_DIR, blr_add_upt, NULL);
 	for (i = 0; i < F_COUNT; i++) {
 		snprintf(path, sizeof(path), BLR_DIR "/%s", files[i].file);
 		files[i].found = has_dir &&
@@ -161,11 +165,25 @@ static const char *blr_scan(void)
 }
 
 /* a problem on the screen, until Power */
-static void blr_problem(const char *what)
+static void blr_problem(const char *title, const char *what)
 {
 	static const char *const back[] = { "Back" };
 
-	hiby_screen_menu("RESTORE", "from microSD", what, back, 1);
+	hiby_screen_menu(title, "from microSD", what, back, 1);
+}
+
+/* the card read under the screen, its messages to the UART only */
+static bool blr_read_card(const char *title)
+{
+	const char *problem;
+
+	hiby_screen_quiet(true);
+	hiby_screen_message(title, "from microSD", "Reading card...");
+	problem = blr_scan();
+	hiby_screen_quiet(false);
+	if (problem)
+		blr_problem(title, problem);
+	return !problem;
 }
 
 static bool blr_choice_ok(const struct blr_choice *c)
@@ -368,7 +386,8 @@ static void blr_run(const struct blr_choice *c)
 	ret = blr_precheck(c);
 	hiby_screen_quiet(false);
 	if (ret) {
-		blr_problem(ret == -EFBIG ? "Image too large" : "No partition");
+		blr_problem("RESTORE",
+			    ret == -EFBIG ? "Image too large" : "No partition");
 		return;
 	}
 	if (hiby_screen_menu("RESTORE", c->title, "Overwrite it?",
@@ -555,23 +574,19 @@ static void blr_pick_upt(void)
 		blr_install(upts[pick]);
 }
 
+/*
+ * "hiby blrecovery", Advanced > "Restore from microSD": the images in the
+ * card's /blrecovery folder
+ */
 int do_hiby_blrecovery(struct cmd_tbl *cmdtp, int flag, int argc,
 		       char *const argv[])
 {
-	const char *titles[ARRAY_SIZE(choices) + 2];
+	const char *titles[ARRAY_SIZE(choices) + 1];
 	int map[ARRAY_SIZE(choices)];
-	const char *problem;
 	int i, n = 0, pick;
 
-	/* the card read under the screen, its messages to the UART only */
-	hiby_screen_quiet(true);
-	hiby_screen_message("RESTORE", "from microSD", "Reading card...");
-	problem = blr_scan();
-	hiby_screen_quiet(false);
-	if (problem) {
-		blr_problem(problem);
+	if (!blr_read_card("RESTORE"))
 		return CMD_RET_SUCCESS;
-	}
 
 	for (i = 0; i < ARRAY_SIZE(choices); i++) {
 		if (!blr_choice_ok(&choices[i]))
@@ -579,30 +594,42 @@ int do_hiby_blrecovery(struct cmd_tbl *cmdtp, int flag, int argc,
 		titles[n] = choices[i].title;
 		map[n++] = i;
 	}
-	if (!n && !n_upts) {
+	if (!n) {
 		/*
 		 * none of: u-boot.bin, kernel(2).bin with rootfs(2).squashfs
-		 * in /blrecovery, or a .upt there or in the root
+		 * in /blrecovery
 		 */
-		blr_problem("No images found");
+		blr_problem("RESTORE", "No images found");
 		return CMD_RET_SUCCESS;
 	}
 
-	i = n;
-	if (n_upts)
-		titles[i++] = "Install .upt";
-	titles[i] = "Back";
+	titles[n] = "Back";
 	pick = hiby_screen_menu("RESTORE", "from microSD", NULL, titles,
-				i + 1);
+				n + 1);
 	if (pick >= 0 && pick < n)
 		blr_run(&choices[map[pick]]);
-	else if (n_upts && pick == n)
-		blr_pick_upt();
 	return CMD_RET_SUCCESS;
 }
 
 /*
- * "hiby factoryreset", the menu's "Factory reset": erase "ota" (the next
+ * "hiby blinstall", Advanced > "Install .upt from microSD": a .upt in the
+ * card's root (not /blrecovery)
+ */
+int do_hiby_blinstall(struct cmd_tbl *cmdtp, int flag, int argc,
+		      char *const argv[])
+{
+	if (!blr_read_card("INSTALL"))
+		return CMD_RET_SUCCESS;
+	if (!n_upts) {
+		blr_problem("INSTALL", "No .upt found");
+		return CMD_RET_SUCCESS;
+	}
+	blr_pick_upt();
+	return CMD_RET_SUCCESS;
+}
+
+/*
+ * "hiby factoryreset", Advanced > "Factory reset": erase "ota" (the next
  * boot is then the system's, with no OTA or U-Boot request) and
  * "userdata". The firmware's mount_ubifs.sh copes with a blank userdata
  * at the next boot: ubiattach formats it, ubimkvol makes the "user_data"
