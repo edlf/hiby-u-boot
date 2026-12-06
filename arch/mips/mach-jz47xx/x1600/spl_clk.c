@@ -6,8 +6,9 @@
  * (arch/mips/cpu/xburst/x1600/pllsetting.c, clk.c, ddr_set_dll.c), with
  * the register values its host tools generated for that configuration
  * (include/generated/pll_reg_values.h, clk_reg_values.h): APLL 1104 MHz
- * for the CPU, MPLL 1400 MHz for AHB/APB, DDR and the peripherals, EPLL
- * 300 MHz for audio. The register writes and their order are the SDK's.
+ * for the CPU (1200 MHz with CONFIG_X1600_SPL_OVERCLOCK), MPLL 1400 MHz
+ * for AHB/APB, DDR and the peripherals, EPLL 300 MHz for audio. The
+ * register writes and their order are the SDK's.
  */
 
 #include <asm/io.h>
@@ -21,7 +22,11 @@
 #define CPM_DRCG	0xd0
 
 /* pll_reg_values.h (pll_params_creator) */
+#ifdef CONFIG_X1600_SPL_OVERCLOCK
+#define APLL_M		0x32	/* 24 MHz * 50 / 1 / 1 / 1 = 1200 MHz */
+#else
 #define APLL_M		0x2e	/* 24 MHz * 46 / 1 / 1 / 1 = 1104 MHz */
+#endif
 #define APLL_N		0x01
 #define APLL_OD0	0x01
 #define APLL_OD1	0x01
