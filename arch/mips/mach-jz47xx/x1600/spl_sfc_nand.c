@@ -288,7 +288,7 @@ static int probe_id_list(const u8 *id)
 int x1600_spl_sfc_nand_init(void)
 {
 	static const u8 addrlen[] = { 0, 1 };
-	u32 id, tmp;
+	u32 id, tmp, cfg;
 	int i;
 
 	x1600_spl_sfc_clk_set(SFC_RATE);
@@ -312,13 +312,22 @@ int x1600_spl_sfc_nand_init(void)
 	if (i == ARRAY_SIZE(addrlen))
 		return -ENODEV;
 
-	/* no write protection; quad, on-chip ECC, buffer read mode */
+	/*
+	 * No write protection; quad, on-chip ECC, buffer read mode. On the
+	 * GigaDevice M7 (GD5F1GM7/GD5F2GM7) bit 3 is BPL instead, which would
+	 * freeze the protection register until the next power cycle, so Linux
+	 * could not protect the bootloader blocks: leave it clear there.
+	 */
+	cfg = BITS_QUAD_EN | BITS_ECC_EN;
+	if (!(curr_device->id_manufactory == 0xc8 &&
+	      (curr_device->device_id == 0x91 || curr_device->device_id == 0x92)))
+		cfg |= BITS_BUF_EN;
 	sfc_send_cmd(SPINAND_CMD_SET_FEATURE, 1, SPINAND_ADDR_PROTECT, 1, 0,
 		     1, 1);
 	sfc_write_word(0);
 	sfc_send_cmd(SPINAND_CMD_SET_FEATURE, 1, SPINAND_ADDR_FEATURE, 1, 0,
 		     1, 1);
-	sfc_write_word(BITS_QUAD_EN | BITS_ECC_EN | BITS_BUF_EN);
+	sfc_write_word(cfg);
 
 	return 0;
 }
