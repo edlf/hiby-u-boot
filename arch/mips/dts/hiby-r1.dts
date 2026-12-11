@@ -65,7 +65,8 @@
 
 	/*
 	 * Red PC01, blue PC02 (/module_driver/leds_pwm_add.sh), PWM in
-	 * Linux, plain GPIOs here. If they stay dark, they are active low.
+	 * Linux, plain GPIOs here. Active high (red confirmed on the R1). Red
+ * is on from the SPL's first instruction as a sign of life.
 	 */
 	leds {
 		compatible = "gpio-leds";
@@ -73,7 +74,7 @@
 		led-red {
 			label = "red";
 			gpios = <&gpc 1 GPIO_ACTIVE_HIGH>;
-			default-state = "off";
+			default-state = "on";
 		};
 
 		led-blue {

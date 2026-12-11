@@ -110,6 +110,21 @@
 	};
 
 	/*
+	 * The white LED on PF11 of the expander (leds_sgm31324_add.sh,
+	 * pattern 11). The RGB LED is an SGM31324 on the same I2C bus (0x30),
+	 * which U-Boot has no driver for.
+	 */
+	leds {
+		compatible = "gpio-leds";
+
+		led-white {
+			label = "white";
+			gpios = <&gpf 11 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+
+	/*
 	 * microSD power: PF14 of the expander, high = on
 	 * (/module_driver/soc_msc.sh)
 	 */

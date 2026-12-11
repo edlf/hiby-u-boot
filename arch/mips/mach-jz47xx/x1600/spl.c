@@ -368,6 +368,15 @@ __weak void __noreturn x1600_spl_board_boot(void)
 
 void board_init_f(ulong dummy)
 {
+#ifdef CONFIG_TARGET_HIBY_R1
+	/*
+	 * Red LED (PC01) on first, as a sign of life: only the stack is
+	 * needed. Function 0x5 = GPIO output, high. U-Boot proper keeps it
+	 * on (default-state in hiby-r1.dts).
+	 */
+	gpio_set_func(GPIO_PORT_C, 0x5, BIT(1));
+#endif
+
 	/*
 	 * The BSS is in the area the boot ROM loaded the SPL to, usable
 	 * from the start: clear it first (the SDK's SPL keeps its globals

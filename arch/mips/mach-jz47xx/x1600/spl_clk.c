@@ -6,7 +6,7 @@
  * (arch/mips/cpu/xburst/x1600/pllsetting.c, clk.c, ddr_set_dll.c), with
  * the register values its host tools generated for that configuration
  * (include/generated/pll_reg_values.h, clk_reg_values.h): APLL 1104 MHz
- * for the CPU (1200 MHz with CONFIG_X1600_SPL_OVERCLOCK), MPLL 1400 MHz
+ * for the CPU (CONFIG_X1600_SPL_OVERCLOCK_MHZ with CONFIG_X1600_SPL_OVERCLOCK), MPLL 1400 MHz
  * for AHB/APB, DDR and the peripherals, EPLL 300 MHz for audio. The
  * register writes and their order are the SDK's.
  */
@@ -23,11 +23,21 @@
 
 /* pll_reg_values.h (pll_params_creator) */
 #ifdef CONFIG_X1600_SPL_OVERCLOCK
-#define APLL_M		0x32	/* 24 MHz * 50 / 1 / 1 / 1 = 1200 MHz */
+/* 24 MHz * M / N / 1 / 1: N = 1 if the rate is a multiple of 24 MHz, else 3 */
+#define APLL_MHZ	CONFIG_X1600_SPL_OVERCLOCK_MHZ
+#if APLL_MHZ % 24 == 0
+#define APLL_M		(APLL_MHZ / 24)
+#define APLL_N		0x01
+#elif APLL_MHZ % 8 == 0
+#define APLL_M		(APLL_MHZ / 8)
+#define APLL_N		0x03
+#else
+#error "CONFIG_X1600_SPL_OVERCLOCK_MHZ must be a multiple of 8 MHz"
+#endif
 #else
 #define APLL_M		0x2e	/* 24 MHz * 46 / 1 / 1 / 1 = 1104 MHz */
-#endif
 #define APLL_N		0x01
+#endif
 #define APLL_OD0	0x01
 #define APLL_OD1	0x01
 #define MPLL_M		0xaf	/* 24 MHz * 175 / 3 / 1 / 1 = 1400 MHz */

@@ -59,13 +59,25 @@ config X1600_SPL_DDR_ID
 	  player's flash (0x62, X1600EN-DDR2, on the HiBy R1).
 
 config X1600_SPL_OVERCLOCK
-	bool "X1600 SPL: overclock the CPU to 1200 MHz"
+	bool "X1600 SPL: overclock the CPU"
 	help
-	  Set APLL, the CPU's clock, to 1200 MHz instead of the 1104 MHz
-	  HiBy's SPL sets; the L2 cache runs at half of it either way. The
-	  core voltage is not raised (U-Boot does not set it; Linux keeps the
-	  stock 1.1 V), so this is about 9% over the stock clock at the stock
-	  voltage. build_uboot.sh --overclock turns it on.
+	  Set APLL, the CPU's clock, to X1600_SPL_OVERCLOCK_MHZ instead of
+	  the 1104 MHz HiBy's SPL sets; the L2 cache runs at half of it
+	  either way. The core voltage is not raised (U-Boot does not set
+	  it; Linux keeps the stock 1.1 V), so this runs the CPU over its
+	  stock clock at the stock voltage. build_uboot.sh --overclock
+	  turns it on.
+
+config X1600_SPL_OVERCLOCK_MHZ
+	int "X1600 SPL: overclocked CPU clock in MHz"
+	depends on X1600_SPL_OVERCLOCK
+	range 1104 2000
+	default 1200
+	help
+	  The APLL rate from the 24 MHz crystal: a multiple of 24 MHz
+	  (M = MHz / 24, N = 1), or else of 8 MHz (M = MHz / 8, N = 3, as
+	  MPLL's 1400 MHz). 1200 is 9% over stock, 1400 is 27% over;
+	  above 1400 is untested and may be past what the PLL can lock.
 
 endif
 
