@@ -123,6 +123,11 @@
 		gpio = <&gpc 25 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 		startup-delay-us = <10000>;
+		/*
+		 * off this long before each power-up (Linux's too): VCC below
+		 * 0.5 V, so a power cycle really resets the card
+		 */
+		off-on-delay-us = <50000>;
 	};
 
 	/* PWM 0 on PC00, 30 kHz, 40 % (/module_driver/pwm_backlight.sh) */

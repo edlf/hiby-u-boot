@@ -9,9 +9,9 @@
  *    bus), scaled as Linux's cw2015 module does; never written;
  *  - charging: the AXP2101's status on the R1, the MP2731 charger's
  *    (0x4b) on the R3 Pro II;
- *  - the R3 Pro II's charge limit: its driver's, not the chip's, so the
- *    battery is held at 80 % here as the mp2731 module holds it, and
- *    charging is given back before a reset or a power off;
+ *  - the R3 Pro II's charging: switched on as the mp2731 module does at
+ *    probe; the charge cap is the chip's regulation voltage, kept over a
+ *    restart, and the player's percentage limit is Linux's alone;
  *  - power off: the AXP2101's (REG10h bit 0), as Linux's pm_power_off;
  *  - a short press of Power ends fastboot (back to the menu); a long one
  *    is left to the PMIC, which forces the player off.
@@ -39,6 +39,7 @@
 #define CW_REG_CONFIG		0x08
 #define  CW_CONFIG_UPDATE_FLG	0x02	/* the battery profile is loaded */
 #define CW_REG_HIGH_SOC		0x4f	/* bit 7: full is bits 6..0, not 100 */
+#define CW_HIGH_SOC_MIN		96	/* the lowest full level Linux writes */
 
 #define AXP_STATUS2		0x01	/* 6..5 current direction, 2..0 state */
 #define AXP_COMM_CFG		0x10
@@ -47,13 +48,11 @@
 #define MP2731_ADDR		0x4b
 #define MP2731_REG_CHG		0x04	/* 5..4 CHG_CONFIG: 1 charge, 0 not */
 #define  MP2731_CHG_CONFIG	(0x03 << 4)
+#define  MP2731_CHG_ON		(0x01 << 4)
 #define MP2731_REG_STATUS	0x0c	/* 7..5 VIN_STAT, 4..3 CHG_STAT */
 
-#define CHARGE_LIMIT		80
-#define CHARGE_LIMIT_HYST	3
 
 #define POLL_US			20000
-#define BATTERY_POLL_MS		5000
 #define KEY_DEBOUNCE_MS		40
 #define PWR_LONG_MS		1000	/* held this long: the PMIC's, not ours */
 
@@ -98,8 +97,12 @@ static int battery_percent(void)
 	if (dm_i2c_read(gauge, CW_REG_SOC, soc, 2) ||
 	    dm_i2c_read(gauge, CW_REG_HIGH_SOC, &high, 1) || soc[0] > 100)
 		return -1;
-	full = (high & 0x80) ? (high & 0x7f) : 100;
-	if (!full)
+	/*
+	 * Linux writes 96 to 100 there; any other byte is not its (no profile
+	 * in the device tree, as on the 4.2 V variants): full is 100 then.
+	 */
+	full = high & 0x7f;
+	if (!(high & 0x80) || full < CW_HIGH_SOC_MIN || full > 100)
 		full = 100;
 	pct = ((soc[0] << 8) + soc[1]) * 100 / (full << 8);
 	return pct > 100 ? 100 : pct;
@@ -135,72 +138,27 @@ static bool battery_charging(void)
 	       ((st & 7) == 5 && ((st >> 5) & 3) == 1);
 }
 
-/* --- the R3 Pro II's charge limit ------------------------------------ */
-
-static bool limit_held, limit_checked;
-static int limit_at;
-
-static int mp2731_set_charging(bool on)
-{
-	int v = dm_i2c_reg_read(charger, MP2731_REG_CHG);
-
-	if (v < 0)
-		return v;
-	v = (v & ~MP2731_CHG_CONFIG) | (on ? 1 << 4 : 0);
-	return dm_i2c_reg_write(charger, MP2731_REG_CHG, v);
-}
-
-static void charge_limit_release(void)
-{
-	if (limit_held && !mp2731_set_charging(true)) {
-		limit_held = false;
-		printf("battery: charging released\n");
-	}
-}
+/* --- the R3 Pro II's charger ---------------------------------------- */
 
 /*
- * As the mp2731 module keeps it: with a cable in, charging stops at the
- * limit and starts again a few percent below where it stopped; without
- * a cable it is never held. A hold Linux left is taken over.
+ * As the mp2731 module does at probe: charging on (CHG_CONFIG 1). The
+ * player's charge limit is Linux's (charge_limit_percent, 100 by
+ * default); the cap that matters here is the chip's own regulation
+ * voltage (VBATT_REG), which a restart keeps. A hold left by a Linux that
+ * did not shut down cleanly is given back.
  */
-static void charge_limit_poll(void)
+static void mp2731_charge_on(void)
 {
-	bool online, charging;
-	int pct, v;
+	int v;
 
-	if (!r3proii || mp2731_status(&online, &charging))
+	if (!r3proii || !charger)
 		return;
-	pct = battery_percent();
-
-	if (!limit_checked) {
-		limit_checked = true;
-		v = dm_i2c_reg_read(charger, MP2731_REG_CHG);
-		if (v >= 0 && !(v & MP2731_CHG_CONFIG)) {
-			limit_held = true;
-			limit_at = pct >= 0 ? pct : CHARGE_LIMIT;
-		}
-	}
-	if (!online) {
-		charge_limit_release();
+	v = dm_i2c_reg_read(charger, MP2731_REG_CHG);
+	if (v < 0 || (v & MP2731_CHG_CONFIG) == MP2731_CHG_ON)
 		return;
-	}
-	if (pct < 0)
-		return;
-	if (!limit_held && pct >= CHARGE_LIMIT) {
-		if (!mp2731_set_charging(false)) {
-			limit_held = true;
-			limit_at = pct;
-			printf("battery: charging held at %d%%\n", pct);
-		}
-	} else if (limit_held &&
-		   pct <= min(limit_at, CHARGE_LIMIT) - CHARGE_LIMIT_HYST) {
-		charge_limit_release();
-	}
-}
-
-void x1600_board_before_reset(void)
-{
-	charge_limit_release();
+	if (!dm_i2c_reg_write(charger, MP2731_REG_CHG,
+			      (v & ~MP2731_CHG_CONFIG) | MP2731_CHG_ON))
+		printf("battery: charging released\n");
 }
 
 /* --- the Power key and the battery, polled --------------------------- */
@@ -209,7 +167,7 @@ static struct cyclic_info poll_cyclic;
 static struct udevice *power_key;
 static int pwr_raw = -1, pwr_state = -1;
 static bool pwr_counts;
-static ulong pwr_since, pwr_down_at, battery_at;
+static ulong pwr_since, pwr_down_at;
 
 /* true once a short press of Power has been let go */
 static bool poll_power_key(void)
@@ -279,10 +237,6 @@ static void player_poll(struct cyclic_info *c)
 	/* a short press ends fastboot, unless the screen's menu reads it */
 	if (power_key && !hiby_screen_active() && poll_power_key())
 		g_dnl_trigger_detach();
-	if (r3proii && get_timer(battery_at) >= BATTERY_POLL_MS) {
-		battery_at = get_timer(0);
-		charge_limit_poll();
-	}
 }
 
 void hiby_player_init(void)
@@ -291,8 +245,7 @@ void hiby_player_init(void)
 	find_devices();
 	if (button_get_by_label("power", &power_key))
 		power_key = NULL;
-	charge_limit_poll();
-	battery_at = get_timer(0);
+	mp2731_charge_on();
 	cyclic_register(&poll_cyclic, player_poll, POLL_US, "hiby");
 }
 
@@ -307,9 +260,8 @@ static int do_hiby_battery(struct cmd_tbl *cmdtp, int flag, int argc,
 		printf("Battery: unknown\n");
 		return CMD_RET_SUCCESS;
 	}
-	printf("Battery: %d%%%s%s\n", pct,
-	       battery_charging() ? ", charging" : "",
-	       limit_held ? " (held at the limit)" : "");
+	printf("Battery: %d%%%s\n", pct,
+	       battery_charging() ? ", charging" : "");
 	return CMD_RET_SUCCESS;
 }
 
@@ -321,7 +273,6 @@ static int do_hiby_poweroff(struct cmd_tbl *cmdtp, int flag, int argc,
 		return CMD_RET_FAILURE;
 	}
 	printf("Powering off...\n");
-	charge_limit_release();
 	dm_remove_devices_active();	/* the screen off as Linux leaves it */
 	pmic_clrsetbits(pmic, AXP_COMM_CFG, 0, AXP_PWR_OFF);
 	mdelay(1000);
