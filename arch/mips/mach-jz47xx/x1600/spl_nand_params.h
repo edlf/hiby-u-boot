@@ -2,13 +2,13 @@
 /*
  * SPI NAND chips the X1600 SPL knows
  *
- * Copied unchanged (apart from this comment, the include guard and
- * "const") from the vendor U-Boot 2013.07 SDK's generated
+ * Copied from the vendor U-Boot 2013.07 SDK's generated
  * include/generated/sfc_nand_params.h (tools/ingenic-tools/
- * sfc_nand_params): manufacturer and device ID, page size, column
- * address bytes and how to spot an uncorrectable ECC error in the status
- * register (field at ecc_bit, bit_counts wide, equal to one of
- * eccerrstatus[]).
+ * sfc_nand_params), unchanged apart from this comment, the include guard,
+ * "const" and the W25N04KV ECC status below: manufacturer and device
+ * ID, page size, column address bytes and how to spot an uncorrectable
+ * ECC error in the status register (field at ecc_bit, bit_counts wide,
+ * equal to one of eccerrstatus[]).
  */
 
 #ifndef __X1600_SPL_NAND_PARAMS_H__
@@ -452,8 +452,15 @@ static const struct spl_nand_param nand_param[] = {
 			 .addrlen = 0x02,
 			 .ecc_bit = 0x04,
 			 .bit_counts = 0x02,
-			 .eccstat_count = 0x02,
-			 .eccerrstatus = {0x02, 0x03, }
+			 /*
+			  * W25N04KV: ECC status 11b is 5 to 8 bit flips
+			  * corrected, not an error (as the kernel's
+			  * winbond_nand.c and mainline winbond.c read it).
+			  * The vendor table's {0x02, 0x03} made the SPL
+			  * skip a readable U-Boot block as bad.
+			  */
+			 .eccstat_count = 0x01,
+			 .eccerrstatus = {0x02, }
 		 },
 		 {
 			 .id_manufactory = 0xef,
