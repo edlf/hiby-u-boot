@@ -10,7 +10,8 @@
 
 /*
  * Initial stack at 4 MiB, above U-Boot as the SPL loads it (1 MiB,
- * at most 0x79800 bytes), as the vendor U-Boot had it.
+ * at most 0x79800 bytes) or as u-boot-lzma.bin unpacks it (at most 2 MiB:
+ * board/hiby/x1600/zboot), as the vendor U-Boot had it.
  */
 #define CFG_SYS_INIT_SP_OFFSET	0x400000
 

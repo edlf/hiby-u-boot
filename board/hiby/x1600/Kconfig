@@ -12,6 +12,16 @@ config SYS_CONFIG_NAME
 config TEXT_BASE
 	default 0x80100000
 
+config HIBY_UBOOT_LZMA
+	bool "Build U-Boot proper LZMA packed (u-boot-lzma.bin)"
+	default y
+	help
+	  Also build u-boot-lzma.bin: u-boot.bin packed to well under half
+	  its size, behind a stub that unpacks and starts it. It goes to the
+	  same place in SPI NAND as u-boot.bin (0x6800) and any SPL that
+	  loads that starts it. The "uboot" partition leaves 0x79800 bytes
+	  for either.
+
 if SPL
 
 comment "SPL boot keys (SADC AUX0 key ladder, mV, sampled once)"
