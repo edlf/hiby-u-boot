@@ -98,16 +98,16 @@
 			reg = <0x34>;
 
 			regulators {
-				/* the panel supplies (/module_driver/axp2101.sh) */
+				/* the panel supplies: LG35583 3.0 V, ST7701S 2.8 V */
 				reg_lcd_vcc: bldo1 {
 					regulator-name = "lcd-vcc";
-					regulator-min-microvolt = <3000000>;
+					regulator-min-microvolt = <2800000>;
 					regulator-max-microvolt = <3000000>;
 				};
 
 				reg_lcd_vccio: bldo2 {
 					regulator-name = "lcd-vccio";
-					regulator-min-microvolt = <3000000>;
+					regulator-min-microvolt = <2800000>;
 					regulator-max-microvolt = <3000000>;
 				};
 			};
@@ -168,7 +168,7 @@
 &lcd {
 	bootph-all;
 	ingenic,panel = <&panel>;
-	ingenic,release-pins-first;	/* firmware 2.0's soc_fb */
+	ingenic,idle-pins-low;	/* as firmware 2.1 */
 	status = "okay";
 };
 

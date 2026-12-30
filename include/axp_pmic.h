@@ -61,4 +61,9 @@ int axp_set_sw(bool on);
 int axp_init(void);
 int axp_get_sid(unsigned int *sid);
 
+struct udevice;
+
+/* Both regulators, of the same PMIC, off in one register write */
+int axp_regulator_disable_pair(struct udevice *a, struct udevice *b);
+
 #endif

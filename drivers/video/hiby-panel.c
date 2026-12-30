@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0+
 /*
  * HiBy X1600 players' LCD panels, parallel RGB, set up over a bit-banged
- * SPI; supplies VCCIO and VCC (the AXP2101's BLDO2 and BLDO1), at the
- * voltage their regulators' device tree nodes give.
+ * SPI; supplies VCCIO and VCC (the AXP2101's BLDO2 and BLDO1), at 3.0 V
+ * for the LG35583 and 2.8 V for the ST7701S.
  *
  * "hiby,r1-panel": 480x800, an LG35583 or an ST7701S, told apart by the
  * voltage on an ADC channel (below 1000 mV: the LG35583); 16-bit SPI
- * words for the LG35583, 9-bit (D/C first) for the ST7701S. The R1's
- * lcd_lg35583 module as firmware 2.0 runs it: VCCIO, 50 ms, then VCC;
- * off, Display Off and Sleep In to either panel, VCC, 50 ms, then VCCIO.
+ * words for the LG35583, 9-bit (D/C first) for the ST7701S. Powered as
+ * the R1's lcd_lg35583 module of firmware 2.1 does it, and Linux's
+ * panel-hiby.c. The LG35583: both supplies off in one write and for at
+ * least 610 ms, VCCIO, CS high, VCC. The ST7701S: as the R3 Pro II's, but
+ * for the reset pulse. The LCD pins are low until the panel is set up and
+ * once it is to go off (ingenic_lcdc.c, "ingenic,idle-pins-low").
  *
  * "hiby,r3proii-panel": 480x720 ST7701S (SBTC033001), 9-bit SPI. The R3
  * Pro II's lcd_st7701_sbtc033001 module: VCCIO, 5 ms, VCC, 5 ms, reset,
@@ -19,6 +22,7 @@
  */
 
 #include <adc.h>
+#include <axp_pmic.h>
 #include <backlight.h>
 #include <dm.h>
 #include <errno.h>
@@ -29,6 +33,9 @@
 #include <power/regulator.h>
 
 #define LCD_ID_ST7701S_UV	1000000	/* at or above: the ST7701S */
+#define LG35583_UV		3000000
+#define ST7701S_UV		2800000
+#define LG35583_MIN_OFF_MS	610	/* firmware 2.1 */
 
 enum hiby_panel_model {
 	PANEL_R1,
@@ -40,7 +47,7 @@ struct hiby_panel_priv {
 	struct udevice *vcc, *vccio;
 	struct udevice *backlight;
 	enum hiby_panel_model model;
-	bool st7701s;		/* R1: the ST7701S version */
+	bool st7701s;		/* else the LG35583 */
 };
 
 /* --- bit-banged SPI -------------------------------------------------- */
@@ -438,37 +445,91 @@ static int supply_on(struct udevice *dev, struct udevice *reg, bool on)
 	return ret;
 }
 
-/* VCCIO, 50 ms, CS high, VCC, then reset and the set-up */
-static int r1_power_on(struct udevice *dev)
+/* Reset pulse: high 50 ms (R3 Pro II: 5), low 50 ms, high, 50 ms (30) */
+static void panel_reset(struct hiby_panel_priv *priv)
+{
+	bool r1 = priv->model == PANEL_R1;
+
+	dm_gpio_set_value(&priv->reset, 1);
+	mdelay(r1 ? 50 : 5);
+	dm_gpio_set_value(&priv->reset, 0);
+	mdelay(50);
+	dm_gpio_set_value(&priv->reset, 1);
+	mdelay(r1 ? 50 : 30);
+}
+
+static void spi_lines_low(struct hiby_panel_priv *priv)
+{
+	dm_gpio_set_value(&priv->mosi, 0);
+	dm_gpio_set_value(&priv->sck, 0);
+	dm_gpio_set_value(&priv->cs, 0);
+}
+
+/* VCC and VCCIO off in one write to the PMIC */
+static int lg35583_supplies_off(struct udevice *dev)
+{
+	struct hiby_panel_priv *priv = dev_get_priv(dev);
+	int ret, tries;
+
+	for (tries = 0; tries < 3; tries++) {
+		if (tries)
+			mdelay(1);
+		ret = axp_regulator_disable_pair(priv->vcc, priv->vccio);
+		if (!ret)
+			return 0;
+	}
+	dev_err(dev, "supplies off: %d\n", ret);
+	return ret;
+}
+
+/*
+ * Both supplies off for their whole off time, as a reset may have left them
+ * on or only just off; VCCIO, CS high, VCC, 1 ms, then reset and the set-up
+ */
+static int lg35583_power_on(struct udevice *dev)
 {
 	struct hiby_panel_priv *priv = dev_get_priv(dev);
 	int ret;
 
+	ret = lg35583_supplies_off(dev);
+	if (ret)
+		return ret;
+	mdelay(LG35583_MIN_OFF_MS);
+
 	ret = supply_on(dev, priv->vccio, true);
 	if (ret)
 		return ret;
-	mdelay(50);
 	dm_gpio_set_value(&priv->cs, 1);
 	ret = supply_on(dev, priv->vcc, true);
-	if (ret)
+	if (ret) {
+		dm_gpio_set_value(&priv->cs, 0);
+		supply_on(dev, priv->vccio, false);
 		return ret;
-	mdelay(5);
-	dm_gpio_set_value(&priv->reset, 1);
-	mdelay(5);
-	dm_gpio_set_value(&priv->reset, 0);
-	mdelay(50);
-	dm_gpio_set_value(&priv->reset, 1);
-	mdelay(30);
+	}
+	mdelay(1);
+	panel_reset(priv);
 
-	if (priv->st7701s)
-		send9(priv, st7701s_init_seq, ARRAY_SIZE(st7701s_init_seq));
-	else
-		lg35583_init(priv);
+	lg35583_init(priv);
 	return 0;
 }
 
-/* CS high, VCCIO, 5 ms, VCC, 5 ms, reset, the set-up, 120 ms, on */
-static int r3proii_power_on(struct udevice *dev)
+/* Display Off, Sleep In, reset and CS low, both supplies */
+static void lg35583_power_off(struct udevice *dev)
+{
+	struct hiby_panel_priv *priv = dev_get_priv(dev);
+
+	lg_writecomm(priv, 0x2800);
+	mdelay(1);
+	lg_writecomm(priv, 0x1000);
+	mdelay(1);
+	dm_gpio_set_value(&priv->reset, 0);
+	dm_gpio_set_value(&priv->cs, 0);
+	lg35583_supplies_off(dev);
+	spi_lines_low(priv);
+}
+
+/* CS high, VCCIO, 5 ms, VCC, 5 ms, reset, the set-up */
+static int st7701s_power_on(struct udevice *dev)
 {
 	struct hiby_panel_priv *priv = dev_get_priv(dev);
 	int ret;
@@ -479,72 +540,46 @@ static int r3proii_power_on(struct udevice *dev)
 		return ret;
 	mdelay(5);
 	ret = supply_on(dev, priv->vcc, true);
-	if (ret)
+	if (ret) {
+		supply_on(dev, priv->vccio, false);
 		return ret;
+	}
 	mdelay(5);
-	dm_gpio_set_value(&priv->reset, 1);
-	mdelay(5);
-	dm_gpio_set_value(&priv->reset, 0);
-	mdelay(50);
-	dm_gpio_set_value(&priv->reset, 1);
-	mdelay(30);
+	panel_reset(priv);
 
-	send9(priv, r3proii_init_seq, ARRAY_SIZE(r3proii_init_seq));
-	mdelay(120);
-	spi_write9(priv, CMD(0x29));
+	if (priv->model == PANEL_R3PROII) {
+		send9(priv, r3proii_init_seq, ARRAY_SIZE(r3proii_init_seq));
+		mdelay(120);
+		spi_write9(priv, CMD(0x29));
+	} else {
+		send9(priv, st7701s_init_seq, ARRAY_SIZE(st7701s_init_seq));
+	}
 	return 0;
 }
 
 /* Reset low, VCCIO, VCC: no commands */
-static void r3proii_power_off(struct udevice *dev)
+static void st7701s_power_off(struct udevice *dev)
 {
 	struct hiby_panel_priv *priv = dev_get_priv(dev);
 
 	dm_gpio_set_value(&priv->reset, 0);
 	supply_on(dev, priv->vccio, false);
 	supply_on(dev, priv->vcc, false);
-	dm_gpio_set_value(&priv->mosi, 0);
-	dm_gpio_set_value(&priv->sck, 0);
-	dm_gpio_set_value(&priv->cs, 0);
+	spi_lines_low(priv);
 }
 
-/* Display Off, Sleep In, reset, VCC, 50 ms, VCCIO */
-static void r1_power_off(struct udevice *dev)
+/* The supplies at the voltage of the panel found */
+static int supplies_set_voltage(struct udevice *dev)
 {
 	struct hiby_panel_priv *priv = dev_get_priv(dev);
-
-	if (priv->st7701s) {
-		spi_write9(priv, CMD(0x28));
-		mdelay(5);
-		spi_write9(priv, CMD(0x10));
-	} else {
-		lg_writecomm(priv, 0x2800);
-		mdelay(5);
-		lg_writecomm(priv, 0x1000);
-	}
-	mdelay(5);
-	dm_gpio_set_value(&priv->reset, 0);
-	supply_on(dev, priv->vcc, false);
-	mdelay(50);
-	supply_on(dev, priv->vccio, false);
-	dm_gpio_set_value(&priv->mosi, 0);
-	dm_gpio_set_value(&priv->sck, 0);
-	dm_gpio_set_value(&priv->cs, 0);
-}
-
-/* The supply at the voltage its device tree node fixes */
-static int supply_set_voltage(struct udevice *dev, struct udevice *reg)
-{
-	struct dm_regulator_uclass_plat *plat = dev_get_uclass_plat(reg);
+	int uv = priv->st7701s ? ST7701S_UV : LG35583_UV;
 	int ret;
 
-	if (plat->min_uV <= 0 || plat->min_uV != plat->max_uV) {
-		dev_err(dev, "%s: no fixed voltage\n", reg->name);
-		return -EINVAL;
-	}
-	ret = regulator_set_value(reg, plat->min_uV);
+	ret = regulator_set_value(priv->vccio, uv);
+	if (!ret)
+		ret = regulator_set_value(priv->vcc, uv);
 	if (ret)
-		dev_err(dev, "%s: %d\n", reg->name, ret);
+		dev_err(dev, "supplies not set to %d uV: %d\n", uv, ret);
 	return ret;
 }
 
@@ -609,11 +644,12 @@ static int hiby_panel_probe(struct udevice *dev)
 	struct hiby_panel_priv *priv = dev_get_priv(dev);
 	int ret, uv;
 
+	/* all low until the power-up sequence: the panel has no supplies yet */
 	ret = gpio_request_by_name(dev, "reset-gpios", 0, &priv->reset,
 				   GPIOD_IS_OUT);
 	if (!ret)
 		ret = gpio_request_by_name(dev, "spi-cs-gpios", 0, &priv->cs,
-					   GPIOD_IS_OUT | GPIOD_IS_OUT_ACTIVE);
+					   GPIOD_IS_OUT);
 	if (!ret)
 		ret = gpio_request_by_name(dev, "spi-sck-gpios", 0, &priv->sck,
 					   GPIOD_IS_OUT);
@@ -633,11 +669,6 @@ static int hiby_panel_probe(struct udevice *dev)
 		dev_err(dev, "supplies: %d\n", ret);
 		return ret;
 	}
-	ret = supply_set_voltage(dev, priv->vcc);
-	if (!ret)
-		ret = supply_set_voltage(dev, priv->vccio);
-	if (ret)
-		return ret;
 
 	ret = uclass_get_device_by_phandle(UCLASS_PANEL_BACKLIGHT, dev,
 					   "backlight", &priv->backlight);
@@ -647,27 +678,31 @@ static int hiby_panel_probe(struct udevice *dev)
 	}
 
 	priv->model = dev_get_driver_data(dev);
-	if (priv->model == PANEL_R3PROII)
-		return r3proii_power_on(dev);
+	if (priv->model == PANEL_R3PROII) {
+		priv->st7701s = true;
+	} else {
+		uv = r1_panel_id_uv(dev);
+		if (uv < 0)
+			dev_warn(dev, "panel ID: %d, taking the LG35583\n", uv);
+		priv->st7701s = uv >= LCD_ID_ST7701S_UV;
+		dev_info(dev, "panel ID %d mV: %s\n", uv / 1000,
+			 priv->st7701s ? "ST7701S" : "LG35583");
+	}
 
-	uv = r1_panel_id_uv(dev);
-	if (uv < 0)
-		dev_warn(dev, "panel ID: %d, taking the LG35583\n", uv);
-	priv->st7701s = uv >= LCD_ID_ST7701S_UV;
-	dev_info(dev, "panel ID %d mV: %s\n", uv / 1000,
-		 priv->st7701s ? "ST7701S" : "LG35583");
-
-	return r1_power_on(dev);
+	ret = supplies_set_voltage(dev);
+	if (ret)
+		return ret;
+	return priv->st7701s ? st7701s_power_on(dev) : lg35583_power_on(dev);
 }
 
 static int hiby_panel_remove(struct udevice *dev)
 {
 	struct hiby_panel_priv *priv = dev_get_priv(dev);
 
-	if (priv->model == PANEL_R3PROII)
-		r3proii_power_off(dev);
+	if (priv->st7701s)
+		st7701s_power_off(dev);
 	else
-		r1_power_off(dev);
+		lg35583_power_off(dev);
 	return 0;
 }
 

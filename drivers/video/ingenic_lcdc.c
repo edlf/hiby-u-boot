@@ -7,8 +7,9 @@
  * ("panel-timing"); probing it powers it up and sets it up, before the
  * controller starts; its backlight comes on once a frame has gone out.
  * Removal (before Linux) runs the same in reverse: backlight, controller,
- * then the panel and the pixel clock pin released, or the pin first with
- * "ingenic,release-pins-first" (the HiBy R1's firmware 2.0 soc_fb).
+ * then the panel, and the pixel clock pin low. With "ingenic,idle-pins-low"
+ * (the HiBy R1, as its firmware 2.1) all the LCD pins are low from before
+ * the panel powers up until it is set up, and again before it powers down.
  *
  * The frame and the descriptor are used through KSEG1 (uncached), so the
  * controller's DMA reads what the CPU wrote without cache maintenance;
@@ -77,7 +78,7 @@ struct ingenic_lcdc_priv {
 	struct lcdc_desc *desc;	/* uncached */
 	u16 *fb;		/* uncached */
 	bool running;
-	bool pins_first;	/* off: the pins released before the panel */
+	bool idle_low;		/* all pins low while the panel is not set up */
 };
 
 static void lcdc_writel(struct ingenic_lcdc_priv *priv, u32 reg, u32 val)
@@ -120,7 +121,10 @@ static int lcdc_setup(struct udevice *dev, const struct display_timing *t)
 	}
 	clrbits_le32(cpm + CPM_LPCDR, LPCDR_BIT26);
 
-	x1600_pin_set_func(TFT_PORT, TFT_PINS, TFT_FUNC);
+	if (priv->idle_low)
+		x1600_pin_set_output(TFT_PORT, TFT_PINS, 0);
+	else
+		x1600_pin_set_func(TFT_PORT, TFT_PINS, TFT_FUNC);
 
 	lcdc_writel(priv, LCDC_INT_EN, LCDC_ST_FRM_DONE | LCDC_ST_UNDERRUN |
 		    LCDC_ST_STOPPED);
@@ -188,21 +192,16 @@ static void lcdc_stop(struct ingenic_lcdc_priv *priv)
 	priv->running = false;
 }
 
-static void lcdc_release_pins(void)
-{
-	x1600_pin_set_output(TFT_PORT, PCLK_PIN, 0);
-}
-
 /* Off: the controller stopped, then the panel and the pins in order */
 static void lcdc_off(struct ingenic_lcdc_priv *priv, bool panel)
 {
 	lcdc_stop(priv);
-	if (priv->pins_first)
-		lcdc_release_pins();
+	if (priv->idle_low)
+		x1600_pin_set_output(TFT_PORT, TFT_PINS, 0);
 	if (panel && priv->panel)
 		device_remove(priv->panel, DM_REMOVE_NORMAL);
-	if (!priv->pins_first)
-		lcdc_release_pins();
+	if (!priv->idle_low)
+		x1600_pin_set_output(TFT_PORT, PCLK_PIN, 0);
 	setbits_le32((void __iomem *)CPM_BASE + CPM_CLKGR0, CPM_CLKGR_LCD);
 }
 
@@ -219,7 +218,7 @@ static int ingenic_lcdc_probe(struct udevice *dev)
 	priv->base = dev_remap_addr(dev);
 	if (!priv->base)
 		return -EINVAL;
-	priv->pins_first = dev_read_bool(dev, "ingenic,release-pins-first");
+	priv->idle_low = dev_read_bool(dev, "ingenic,idle-pins-low");
 
 	node = lcdc_panel_node(dev);
 	ret = ofnode_decode_panel_timing(node, &t);
@@ -249,6 +248,9 @@ static int ingenic_lcdc_probe(struct udevice *dev)
 		dev_err(dev, "no panel: %d\n", ret);
 		goto err_off;
 	}
+
+	if (priv->idle_low)
+		x1600_pin_set_func(TFT_PORT, TFT_PINS, TFT_FUNC);
 
 	ret = lcdc_start(dev, t.hactive.typ);
 	if (ret)

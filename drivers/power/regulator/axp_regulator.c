@@ -104,6 +104,28 @@ static int axp_regulator_set_enable(struct udevice *dev, bool enable)
 			       enable ? plat->enable_mask : 0);
 }
 
+/*
+ * Two regulators of one PMIC off in a single register write, for a load whose
+ * supplies must fall together. Both must have their enable bit in the same
+ * register.
+ */
+int axp_regulator_disable_pair(struct udevice *a, struct udevice *b)
+{
+	const struct axp_regulator_plat *pa, *pb;
+
+	if (a->driver != DM_DRIVER_GET(axp_regulator) ||
+	    b->driver != a->driver || a->parent != b->parent)
+		return -EINVAL;
+
+	pa = dev_get_plat(a);
+	pb = dev_get_plat(b);
+	if (pa->enable_reg != pb->enable_reg)
+		return -EINVAL;
+
+	return pmic_clrsetbits(a->parent, pa->enable_reg,
+			       pa->enable_mask | pb->enable_mask, 0);
+}
+
 static const struct dm_regulator_ops axp_regulator_ops = {
 	.get_value		= axp_regulator_get_value,
 	.set_value		= axp_regulator_set_value,
