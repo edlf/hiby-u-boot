@@ -19,7 +19,9 @@
 #include <cpu_func.h>
 #include <asm/cacheops.h>
 #include <asm/io.h>
+#include <asm/mipsregs.h>
 #include <asm/system.h>
+#include <linux/bitops.h>
 #include <linux/kernel.h>
 
 #define LINE	32	/* L1 and L2 */
@@ -74,5 +76,24 @@ void flush_cache(ulong start, ulong size)
 	for (addr = start & ~(LINE - 1); addr < stop; addr += LINE)
 		mips_cache(HIT_INVALIDATE_I, (void *)addr);
 	sync();
+	instruction_hazard_barrier();
+}
+
+/*
+ * All of L1 by index, then the branch target buffer: for starting an OS,
+ * whose code may come to lie where U-Boot's was. The same as the SPL's
+ * x1600_spl_flush_cache_all() (spl.c; this file is not in the SPL).
+ */
+void x1600_flush_l1_all(void)
+{
+	ulong addr;
+
+	for (addr = CKSEG0; addr < CKSEG0 + CONFIG_SYS_ICACHE_SIZE;
+	     addr += CONFIG_SYS_ICACHE_LINE_SIZE) {
+		mips_cache(INDEX_INVALIDATE_I, (void *)addr);
+		mips_cache(INDEX_WRITEBACK_INV_D, (void *)addr);
+	}
+	x1600_wbflush();
+	write_c0_config7(read_c0_config7() | BIT(1));
 	instruction_hazard_barrier();
 }

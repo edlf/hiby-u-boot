@@ -26,6 +26,10 @@ int do_hiby_advanced(struct cmd_tbl *cmdtp, int flag, int argc,
 int do_hiby_factoryreset(struct cmd_tbl *cmdtp, int flag, int argc,
 			 char *const argv[]);
 
+/* sdboot.c: "hiby sdboot" */
+int do_hiby_sdboot(struct cmd_tbl *cmdtp, int flag, int argc,
+		   char *const argv[]);
+
 /* parts.c */
 void hiby_partitions_reload(void);
 

@@ -24,12 +24,13 @@
  * the UART only: the key ladder's ADC conversions would slow the loop
  * that services USB; the Power key is polled on its own. A short press of
  * Power ends it (board/hiby/x1600/player.c) and shows the menu: fastboot
- * again, the system, the recovery, restoring the flash from the microSD
- * card's /blrecovery folder, installing a .upt from it, a factory reset,
- * the boot ROM's USB mode and power off. (This is the text menu, for
- * when there is no screen; the screen's menu, board/hiby/x1600/screen.c,
- * keeps the rarer ones under "Advanced".) The loop has no way out to the
- * prompt (bootmenu's own "Exit" starts fastboot again).
+ * again, the system, the recovery, a system on the microSD card,
+ * restoring the flash from the card's /blrecovery folder, installing a
+ * .upt from it, a factory reset, the boot ROM's USB mode and power off.
+ * (This is the text menu, for when there is no screen; the screen's menu,
+ * board/hiby/x1600/screen.c, keeps the rarer ones under "Advanced".) The
+ * loop has no way out to the prompt (bootmenu's own "Exit" starts fastboot
+ * again).
  */
 #define CFG_EXTRA_ENV_SETTINGS \
 	"stdin=serial,button-kbd\0" \
@@ -52,16 +53,17 @@
 	"bootmenu_0=Fastboot (USB)=echo\0" \
 	"bootmenu_1=Boot the system=reset\0" \
 	"bootmenu_2=Boot the recovery=hiby recovery\0" \
-	"bootmenu_3=Restore from microSD=hiby blrecovery\0" \
-	"bootmenu_4=Install .upt from microSD=hiby blinstall\0" \
-	"bootmenu_5=Factory reset=hiby factoryreset\0" \
-	"bootmenu_6=Reboot to boot ROM=hiby bootrom\0" \
-	"bootmenu_7=Power off=hiby poweroff\0" \
+	"bootmenu_3=Boot from microSD=hiby sdboot\0" \
+	"bootmenu_4=Restore from microSD=hiby blrecovery\0" \
+	"bootmenu_5=Install .upt from microSD=hiby blinstall\0" \
+	"bootmenu_6=Factory reset=hiby factoryreset\0" \
+	"bootmenu_7=Reboot to boot ROM=hiby bootrom\0" \
+	"bootmenu_8=Power off=hiby poweroff\0" \
 	HIBY_MENU_USBTRACE
 
 /* the last fastboot's USB events, in a debugging build */
 #if IS_ENABLED(CONFIG_USB_GADGET_DWC2_OTG_TRACE)
-#define HIBY_MENU_USBTRACE	"bootmenu_8=Test: USB trace=hiby usbtrace\0"
+#define HIBY_MENU_USBTRACE	"bootmenu_9=Test: USB trace=hiby usbtrace\0"
 #else
 #define HIBY_MENU_USBTRACE
 #endif

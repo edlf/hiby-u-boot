@@ -358,6 +358,7 @@ U_BOOT_CMD_WITH_SUBCMDS(hiby, "HiBy player",
 	"hiby bootrom - reboot into the boot ROM's USB boot mode\n"
 	"hiby fastboot - fastboot under the screen's menu\n"
 	"hiby advanced - the screen's Advanced menu\n"
+	"hiby sdboot - boot the system on the microSD card\n"
 	"hiby blrecovery - restore the flash from microSD /blrecovery\n"
 	"hiby blinstall - install a .upt firmware package from microSD\n"
 	"hiby factoryreset - erase the ota and userdata partitions\n"
@@ -371,6 +372,7 @@ U_BOOT_CMD_WITH_SUBCMDS(hiby, "HiBy player",
 	U_BOOT_SUBCMD_MKENT(bootrom, 1, 0, do_hiby_bootrom),
 	U_BOOT_SUBCMD_MKENT(fastboot, 1, 0, do_hiby_fastboot),
 	U_BOOT_SUBCMD_MKENT(advanced, 1, 0, do_hiby_advanced),
+	U_BOOT_SUBCMD_MKENT(sdboot, 1, 0, do_hiby_sdboot),
 	U_BOOT_SUBCMD_MKENT(blrecovery, 1, 0, do_hiby_blrecovery),
 	U_BOOT_SUBCMD_MKENT(blinstall, 1, 0, do_hiby_blinstall),
 	U_BOOT_SUBCMD_MKENT(factoryreset, 1, 0, do_hiby_factoryreset),

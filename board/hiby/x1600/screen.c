@@ -395,6 +395,7 @@ static const struct {
 } fb_menu[] = {
 	{ "Boot system",	  "Booting...",	     "reset" },
 	{ "Boot recovery",	  "Booting...",	     "hiby recovery" },
+	{ "Boot from microSD",	  "Stopping...",     "hiby sdboot" },
 	{ "Advanced",		  "Stopping...",     "hiby advanced" },
 	{ "Power off",		  "Powering off...", "hiby poweroff" },
 #if IS_ENABLED(CONFIG_USB_GADGET_DWC2_OTG_TRACE)

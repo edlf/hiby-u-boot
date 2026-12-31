@@ -112,6 +112,9 @@ int x1600_efuse_read(unsigned int addr, u8 *buf, unsigned int len);
 /* Board hook, before the watchdog reset (devices are removed after it) */
 void x1600_board_before_reset(void);
 
+/* cache.c: all of L1 written back and invalidated, before starting an OS */
+void x1600_flush_l1_all(void);
+
 /* USB PHY in reset (D+ released) until the gadget starts */
 void x1600_usb_phy_hold_reset(void);
 void x1600_usb_phy_wait_disconnect(void);
