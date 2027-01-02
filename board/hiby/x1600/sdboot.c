@@ -3,18 +3,16 @@
  * HiBy X1600 players: boot a system from the microSD card
  *
  * "hiby sdboot", "Boot from microSD" in the menus. The card has, after the
- * music's partition, a small FAT one with a whole system in it (sonix-tree's
- * make_sd_system.sh sets it up):
+ * music's partition, a small FAT one and the root fs (sonix-tree's
+ * make_sd_system.sh sets them up). The FAT one holds
  *
  *   /xImage		the kernel, a uImage as in the "kernel" partition
- *   /rootfs.squashfs	the root fs, the image as in the "rootfs" partition
  *   /cmdline.txt	the kernel's command line
  *
- * U-Boot reads the kernel and cmdline.txt, from any file system it knows,
- * and takes the highest numbered partition that has both. The root fs is
- * for the kernel to find: root= in cmdline.txt says the partition and
- * root_loop= the file (Linux's init/do_mounts.c, ours). In cmdline.txt a
- * line that starts with '#' is a comment and the others are joined with
+ * U-Boot reads these, from any file system it knows, and takes the highest
+ * numbered partition that has both. The root fs is for the kernel to find:
+ * root= in cmdline.txt says its partition, a bare squashfs. In cmdline.txt
+ * a line that starts with '#' is a comment and the others are joined with
  * spaces. "mem=" is added when it is not there, as the SPL does for a
  * kernel in flash.
  *
