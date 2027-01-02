@@ -296,6 +296,11 @@ static void decision_table(void)
 	reset(); m.no_table = 1; row("no partition table", "U-Boot", 0, 0);
 	reset(); m.no_kernel2 = 1; m.mv = 1650; row("kernel2 missing, Volume up",
 						    "U-Boot", 0, 0);
+	reset(); m.no_kernel2 = 1; rec(m.page0, "ota:kernel2", ' ');
+	row("kernel2 missing, ota:kernel2 (record kept)", "U-Boot", 0, 0);
+	reset(); m.no_kernel2 = 1; m.scrpad = 0x1a1a;
+	row("kernel2 missing, reboot recovery", "U-Boot", 0, 0);
+	reset(); m.no_kernel2 = 1; row("kernel2 missing, no key", "kernel", 0, 0);
 	reset(); m.bad_uimage = 1; row("kernel not a valid uImage", "U-Boot", 0, 0);
 }
 

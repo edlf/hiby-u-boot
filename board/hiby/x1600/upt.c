@@ -253,6 +253,70 @@ static void md5_hex(const void *data, u32 len, char *hex)
 		sprintf(hex + 2 * i, "%02x", sum[i]);
 }
 
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+int upt_stream(struct upt *u, const struct upt_image *img, u8 *buf,
+	       upt_sink_t sink, void *ctx)
+{
+	char prefix[UPT_NAME_MAX], name[UPT_NAME_MAX], hex[33], *list;
+	const char *want;
+	u32 off, n, lba, size;
+	MD5Context whole;
+	u8 flags, sum[16];
+	int i, k, ret;
+
+	/* the chunks' MD5s, a line each */
+	list = malloc(TEXT_MAX);
+	if (!list)
+		return -ENOMEM;
+	snprintf(prefix, sizeof(prefix), "ota_md5_%s.%s", img->name, img->md5);
+	ret = read_text(u, prefix, list, TEXT_MAX);
+	if (ret) {
+		printf("upt: no %s\n", prefix);
+		goto out;
+	}
+
+	MD5Init(&whole);
+	want = list;
+	for (k = 0, off = 0; off < img->size; k++, off += n) {
+		n = min_t(u32, img->size - off, CHUNK);
+		snprintf(prefix, sizeof(prefix), "%s.%04d.", img->name, k);
+		ret = dir_find(u->dir, u->dir_len, prefix, name, sizeof(name),
+			       &lba, &size, &flags);
+		if (ret || size != n || strlen(want) < 32) {
+			printf("upt: chunk %s missing or of the wrong size\n",
+			       prefix);
+			ret = -EINVAL;
+			goto out;
+		}
+		ret = read_extent(u, lba, n, buf);
+		if (ret)
+			goto out;
+		md5_hex(buf, n, hex);
+		if (strncmp(hex, want, 32)) {
+			printf("upt: %s: MD5 mismatch\n", name);
+			ret = -EBADMSG;
+			goto out;
+		}
+		MD5Update(&whole, buf, n);
+		ret = sink(ctx, off, buf, n);
+		if (ret)
+			goto out;
+		want = strchr(want, '\n');
+		want = want ? want + 1 : "";
+	}
+
+	MD5Final(sum, &whole);
+	for (i = 0; i < 16; i++)
+		sprintf(hex + 2 * i, "%02x", sum[i]);
+	if (strcmp(hex, img->md5)) {
+		printf("upt: %s: MD5 of the whole image differs\n", img->name);
+		ret = -EBADMSG;
+	}
+out:
+	free(list);
+	return ret;
+}
+#else
 int upt_load(struct upt *u, const struct upt_image *img, u8 *dest, u32 max)
 {
 	char prefix[UPT_NAME_MAX], name[UPT_NAME_MAX], hex[33], *list;
@@ -309,3 +373,4 @@ out:
 	free(list);
 	return ret;
 }
+#endif

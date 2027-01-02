@@ -386,6 +386,66 @@ int hiby_screen_menu(const char *title, const char *subtitle,
 	return pick;
 }
 
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+/* --- for update.c -------------------------------------------------------- */
+
+/* Volume up or down is down now */
+bool hiby_screen_key_held(void)
+{
+	return vol_read() != K_NONE;
+}
+
+/* another status on the screen hiby_screen_message() drew */
+void hiby_screen_status(const char *status)
+{
+	if (screen_get())
+		draw_status(status, COL_BUSY);
+}
+
+/*
+ * As hiby_screen_menu(), with "@what in N s" as the status and the bar on
+ * @sel: the entry picked, -ETIMEDOUT when @secs have gone by without one,
+ * or -ENODEV without a screen
+ */
+int hiby_screen_countdown(const char *title, const char *subtitle,
+			  const char *what, int secs,
+			  const char *const *items, int n, int sel)
+{
+	int pick = -1, left = secs;
+	ulong start;
+	char line[32];
+
+	if (!screen_get())
+		return -ENODEV;
+	m_items = items;
+	m_n = min(n, MENU_MAX);
+	m_sel = sel;
+
+	console_to_uart();
+	snprintf(line, sizeof(line), "%s in %d s", what, left);
+	draw_screen(title, subtitle, line, COL_BUSY, NULL);
+	keys_reset();
+	start = get_timer(0);
+	while (pick < 0) {
+		int now = secs - (int)(get_timer(start) / 1000);
+
+		if (now <= 0) {
+			pick = -ETIMEDOUT;
+			break;
+		}
+		if (now != left) {
+			left = now;
+			snprintf(line, sizeof(line), "%s in %d s", what, left);
+			draw_status(line, COL_BUSY);
+		}
+		pick = menu_key(keys_poll());
+		mdelay(10);
+	}
+	console_back();
+	return pick;
+}
+#endif
+
 /* --- the fastboot screen ----------------------------------------------- */
 
 static const struct {
@@ -393,8 +453,12 @@ static const struct {
 	const char *doing;	/* the status once picked */
 	const char *cmd;
 } fb_menu[] = {
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+	{ "Boot system",	  "Booting...",	     "hiby system" },
+#else
 	{ "Boot system",	  "Booting...",	     "reset" },
 	{ "Boot recovery",	  "Booting...",	     "hiby recovery" },
+#endif
 	{ "Boot from microSD",	  "Stopping...",     "hiby sdboot" },
 	{ "Advanced",		  "Stopping...",     "hiby advanced" },
 	{ "Power off",		  "Powering off...", "hiby poweroff" },
@@ -511,6 +575,9 @@ int do_hiby_fastboot(struct cmd_tbl *cmdtp, int flag, int argc,
 {
 	char sub[32];
 	int i, ret;
+
+	if (IS_ENABLED(CONFIG_HIBY_NO_RECOVERY))
+		hiby_update_start();	/* the player's update, once */
 
 	for (i = 0; i < ARRAY_SIZE(fb_menu); i++)
 		fb_labels[i] = fb_menu[i].label;

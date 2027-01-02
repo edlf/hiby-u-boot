@@ -51,6 +51,20 @@
 	"fastboot_failed=hiby flushkeys; " \
 		"pause \"Fastboot failed (above). Press a key for the menu.\"\0" \
 	"bootmenu_0=Fastboot (USB)=echo\0" \
+	HIBY_MENU
+
+/* bootmenu stops at the first number missing */
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+#define HIBY_MENU \
+	"bootmenu_1=Boot the system=hiby system\0" \
+	"bootmenu_2=Boot from microSD=hiby sdboot\0" \
+	"bootmenu_3=Restore from microSD=hiby blrecovery\0" \
+	"bootmenu_4=Install .upt from microSD=hiby blinstall\0" \
+	"bootmenu_5=Factory reset=hiby factoryreset\0" \
+	"bootmenu_6=Reboot to boot ROM=hiby bootrom\0" \
+	"bootmenu_7=Power off=hiby poweroff\0"
+#else
+#define HIBY_MENU \
 	"bootmenu_1=Boot the system=reset\0" \
 	"bootmenu_2=Boot the recovery=hiby recovery\0" \
 	"bootmenu_3=Boot from microSD=hiby sdboot\0" \
@@ -60,6 +74,7 @@
 	"bootmenu_7=Reboot to boot ROM=hiby bootrom\0" \
 	"bootmenu_8=Power off=hiby poweroff\0" \
 	HIBY_MENU_USBTRACE
+#endif
 
 /* the last fastboot's USB events, in a debugging build */
 #if IS_ENABLED(CONFIG_USB_GADGET_DWC2_OTG_TRACE)

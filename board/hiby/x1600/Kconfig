@@ -22,6 +22,19 @@ config HIBY_UBOOT_LZMA
 	  loads that starts it. The "uboot" partition leaves 0x79800 bytes
 	  for either.
 
+config HIBY_NO_RECOVERY
+	bool "No recovery partitions: U-Boot installs the updates"
+	help
+	  For a partition table without "kernel2" and "rootfs2". The SPL
+	  starts U-Boot where it would have started the recovery (the boot
+	  record "ota:kernel2", Volume up, "reboot recovery"), and when it
+	  was the record, which the player writes to have an update
+	  installed, U-Boot installs <model>.upt from the microSD card.
+
+	  A .upt is then written as it is read, so its root fs may be larger
+	  than RAM; the boot record stays "ota:kernel2" until all of it has
+	  been written and checked. The menus lose what needs the recovery.
+
 if SPL
 
 comment "SPL boot keys (SADC AUX0 key ladder, mV, sampled once)"

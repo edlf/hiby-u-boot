@@ -91,13 +91,19 @@ static const struct blr_choice choices[] = {
 	  { F_UBOOT }, 1 },
 	{ "System", "the system",
 	  { F_ROOTFS, F_KERNEL }, 2 },
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+	{ "Everything", "U-Boot and the system",
+	  { F_ROOTFS, F_KERNEL, F_UBOOT }, 3 },
+#else
 	{ "Recovery", "the recovery", { F_ROOTFS2, F_KERNEL2 }, 2 },
 	{ "System + recovery", "the system and the recovery",
 	  { F_ROOTFS2, F_KERNEL2, F_ROOTFS, F_KERNEL }, 4 },
 	{ "Everything", "U-Boot, the system and the recovery",
 	  { F_ROOTFS2, F_KERNEL2, F_ROOTFS, F_KERNEL, F_UBOOT }, 5 },
+#endif
 };
 
+#if !IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
 /*
  * Room to assemble a .upt's images: both at once, so nothing is written
  * until both are checked. Below the fastboot buffer's end, above U-Boot's
@@ -107,6 +113,7 @@ static const struct blr_choice choices[] = {
 #define UPT_ROOTFS_MAX		0x03100000
 #define UPT_KERNEL_ADDR		(UPT_ROOTFS_ADDR + UPT_ROOTFS_MAX)
 #define UPT_KERNEL_MAX		0x00500000
+#endif
 
 #define UPT_FILES		6
 #define UPT_PATH		(FS_DIRENT_NAME_LEN + 2)
@@ -459,6 +466,32 @@ static bool upt_for_us(const struct upt *u)
 	return !strncmp(u->compat, want, strlen(want));
 }
 
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+/* for update.c, which writes a package as it reads it */
+
+/* NULL with @u open (then upt_close()), or the problem; hiby_upt_done() after */
+const char *hiby_upt_open(struct upt *u, const char *path)
+{
+	if (upt_open(u, upt_fs_read, (void *)path))
+		return "Bad .upt file";
+	if (upt_for_us(u))
+		return NULL;
+	printf("%s: for \"%s\", not this player\n", path, u->compat);
+	upt_close(u);
+	return "Wrong player";
+}
+
+/* the card let go of, after the last read */
+void hiby_upt_done(void)
+{
+	upt_fs_done();
+}
+
+static void blr_install(const char *path)
+{
+	hiby_update_install(path);
+}
+#else
 /* both images read and checked into RAM: NULL, or the problem */
 static const char *upt_fetch(struct upt *u, const char *name)
 {
@@ -558,6 +591,7 @@ static void blr_install(const char *path)
 	hiby_screen_quiet(false);
 	hiby_screen_menu("INSTALL", name, ret ? "FAILED" : "Done", ok, 1);
 }
+#endif
 
 /* the packages found, to pick one */
 static void blr_pick_upt(void)

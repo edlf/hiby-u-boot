@@ -280,6 +280,7 @@ static int do_hiby_poweroff(struct cmd_tbl *cmdtp, int flag, int argc,
 	return CMD_RET_FAILURE;
 }
 
+#if !IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
 static int do_hiby_recovery(struct cmd_tbl *cmdtp, int flag, int argc,
 			    char *const argv[])
 {
@@ -287,6 +288,7 @@ static int do_hiby_recovery(struct cmd_tbl *cmdtp, int flag, int argc,
 	do_reset(NULL, 0, 0, NULL);
 	return CMD_RET_FAILURE;
 }
+#endif
 
 /* Reset into the mask ROM's USB boot mode (as "fastboot oem bootrom") */
 static int do_hiby_bootrom(struct cmd_tbl *cmdtp, int flag, int argc,
@@ -354,7 +356,11 @@ static int do_hiby_flushkeys(struct cmd_tbl *cmdtp, int flag, int argc,
 U_BOOT_CMD_WITH_SUBCMDS(hiby, "HiBy player",
 	"battery - the battery level and charging\n"
 	"hiby poweroff - power the player off\n"
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+	"hiby system - clear the boot record and boot the system\n"
+#else
 	"hiby recovery - reboot into the recovery\n"
+#endif
 	"hiby bootrom - reboot into the boot ROM's USB boot mode\n"
 	"hiby fastboot - fastboot under the screen's menu\n"
 	"hiby advanced - the screen's Advanced menu\n"
@@ -368,7 +374,11 @@ U_BOOT_CMD_WITH_SUBCMDS(hiby, "HiBy player",
 	"hiby flushkeys - drop pending key presses",
 	U_BOOT_SUBCMD_MKENT(battery, 1, 1, do_hiby_battery),
 	U_BOOT_SUBCMD_MKENT(poweroff, 1, 1, do_hiby_poweroff),
+#if IS_ENABLED(CONFIG_HIBY_NO_RECOVERY)
+	U_BOOT_SUBCMD_MKENT(system, 1, 0, do_hiby_system),
+#else
 	U_BOOT_SUBCMD_MKENT(recovery, 1, 1, do_hiby_recovery),
+#endif
 	U_BOOT_SUBCMD_MKENT(bootrom, 1, 0, do_hiby_bootrom),
 	U_BOOT_SUBCMD_MKENT(fastboot, 1, 0, do_hiby_fastboot),
 	U_BOOT_SUBCMD_MKENT(advanced, 1, 0, do_hiby_advanced),

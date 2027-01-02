@@ -35,4 +35,17 @@ void upt_close(struct upt *u);
 /* @img assembled at @dest (at most @max bytes) and checked */
 int upt_load(struct upt *u, const struct upt_image *img, u8 *dest, u32 max);
 
+/*
+ * @img in order, one checked chunk (UPT_CHUNK bytes, less at the end) at a
+ * time in @buf, each handed to @sink (0, or -ve to stop). The image as a
+ * whole is known to be good only once this returns 0. (Instead of
+ * upt_load() with CONFIG_HIBY_NO_RECOVERY.)
+ */
+#define UPT_CHUNK	0x80000
+
+typedef int (*upt_sink_t)(void *ctx, u32 off, u8 *data, u32 len);
+
+int upt_stream(struct upt *u, const struct upt_image *img, u8 *buf,
+	       upt_sink_t sink, void *ctx);
+
 #endif

@@ -6,4 +6,5 @@ obj-y := spl.o
 else
 obj-y := blrecovery.o board.o fastboot.o parts.o player.o screen.o \
 	sdboot.o sdboot_cmdline.o upt.o
+obj-$(CONFIG_HIBY_NO_RECOVERY) += update.o
 endif

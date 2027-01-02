@@ -88,6 +88,8 @@ int board_late_init(void)
 	/* the USB names the vendor U-Boot gave (manufacturer "HiBy") */
 	g_dnl_set_product(r3proii ? "R3 Pro II" : "R1");
 	fastboot_set_interface_name(r3proii ? "HiBy R3 Pro II" : "HiBy R1");
+	if (IS_ENABLED(CONFIG_HIBY_NO_RECOVERY))
+		hiby_update_init();	/* before the record is touched */
 	hiby_clear_ota_request();
 	hiby_player_init();
 	hiby_screen_init();

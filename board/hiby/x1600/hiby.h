@@ -26,6 +26,24 @@ int do_hiby_advanced(struct cmd_tbl *cmdtp, int flag, int argc,
 int do_hiby_factoryreset(struct cmd_tbl *cmdtp, int flag, int argc,
 			 char *const argv[]);
 
+/*
+ * With CONFIG_HIBY_NO_RECOVERY: update.c, and what it needs of
+ * blrecovery.c and screen.c
+ */
+struct upt;
+void hiby_update_init(void);
+void hiby_update_start(void);
+void hiby_update_install(const char *path);
+int do_hiby_system(struct cmd_tbl *cmdtp, int flag, int argc,
+		   char *const argv[]);
+const char *hiby_upt_open(struct upt *u, const char *path);
+void hiby_upt_done(void);
+bool hiby_screen_key_held(void);
+void hiby_screen_status(const char *status);
+int hiby_screen_countdown(const char *title, const char *subtitle,
+			  const char *what, int secs,
+			  const char *const *items, int n, int sel);
+
 /* sdboot.c: "hiby sdboot" */
 int do_hiby_sdboot(struct cmd_tbl *cmdtp, int flag, int argc,
 		   char *const argv[]);
